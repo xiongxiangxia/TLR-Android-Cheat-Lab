@@ -1,0 +1,56 @@
+param(
+    [Parameter(Mandatory)][string]$OriginalApk,
+    [Parameter(Mandatory)][string]$OutputApk,
+    [Parameter(Mandatory)][string]$JavaBin,
+    [Parameter(Mandatory)][string]$AndroidJar,
+    [Parameter(Mandatory)][string]$BuildTools,
+    [Parameter(Mandatory)][string]$BaksmaliJar,
+    [Parameter(Mandatory)][string]$SmaliJar,
+    [Parameter(Mandatory)][string]$Keystore,
+    [string]$KeyAlias = 'tlr-test',
+    [string]$AwakeningDelta
+)
+
+$ErrorActionPreference = 'Stop'
+if (-not $env:TLR_TEST_KEY_PASSWORD) { throw 'Set TLR_TEST_KEY_PASSWORD before signing.' }
+
+function Invoke-Checked([string]$Program, [string[]]$Arguments) {
+    & $Program @Arguments
+    if ($LASTEXITCODE -ne 0) { throw "$Program failed with exit code $LASTEXITCODE" }
+}
+
+$source = (Resolve-Path -LiteralPath $OriginalApk).Path
+$destination = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputApk)
+if (Test-Path -LiteralPath $destination) { throw "Output already exists: $destination" }
+$temp = Join-Path $PSScriptRoot ('build-' + [guid]::NewGuid().ToString('N'))
+$classes = Join-Path $temp 'classes'
+$dexDir = Join-Path $temp 'dex'
+New-Item -ItemType Directory -Path $temp, $classes, $dexDir | Out-Null
+$ui = Join-Path $PSScriptRoot 'tlr-ui'
+$pack = Join-Path $ui 'pack_preview.py'
+$java = Join-Path $JavaBin 'java.exe'
+$menu = Join-Path $temp 'rms.dex'
+$smali = Join-Path $temp 'rms-smali'
+$rebuilt = Join-Path $temp 'rms-rebuilt.dex'
+$jar = Join-Path $temp 'preview.jar'
+$base = Join-Path $temp 'base.apk'
+$unsigned = Join-Path $temp 'unsigned.apk'
+$aligned = Join-Path $temp 'aligned.apk'
+
+Invoke-Checked 'python' @((Join-Path $PSScriptRoot 'build_tlr_battle_speed.py'), $source, $base)
+Invoke-Checked 'python' @($pack, 'extract-menu', $base, $menu)
+Invoke-Checked $java @('-jar', $BaksmaliJar, 'disassemble', $menu, '-o', $smali)
+Invoke-Checked 'python' @($pack, 'hook-smali', (Join-Path $smali 'com/fiveplay/mod/RMS/internal/ModMenuRMS.smali'), '--external-helper')
+Invoke-Checked $java @('-jar', $SmaliJar, 'assemble', $smali, '-o', $rebuilt)
+Invoke-Checked (Join-Path $JavaBin 'javac.exe') @('-encoding','UTF-8','--release','8','-classpath',$AndroidJar,'-d',$classes,(Join-Path $ui 'ProficiencyPreview.java'))
+Invoke-Checked (Join-Path $JavaBin 'jar.exe') @('cf', $jar, '-C', $classes, 'tlr')
+Invoke-Checked $java @('-cp',(Join-Path $BuildTools 'lib/d8.jar'),'com.android.tools.r8.D8','--min-api','24','--lib',$AndroidJar,'--output',$dexDir,$jar)
+$packArgs = @($pack,'build',$base,$unsigned,$rebuilt,'--helper',(Join-Path $dexDir 'classes.dex'),'--enemy-hp')
+if ($AwakeningDelta) { $packArgs += @('--awakening-delta', (Resolve-Path -LiteralPath $AwakeningDelta).Path) }
+Invoke-Checked 'python' $packArgs
+Invoke-Checked (Join-Path $BuildTools 'zipalign.exe') @('-P','16','-f','4',$unsigned,$aligned)
+$signer = Join-Path $BuildTools 'lib/apksigner.jar'
+Invoke-Checked $java @('-jar',$signer,'sign','--v4-signing-enabled','false','--ks',$Keystore,'--ks-key-alias',$KeyAlias,'--ks-pass','env:TLR_TEST_KEY_PASSWORD','--out',$destination,$aligned)
+Invoke-Checked $java @('-jar',$signer,'verify','--verbose',$destination)
+Invoke-Checked (Join-Path $BuildTools 'zipalign.exe') @('-c','-P','16','4',$destination)
+Write-Output $destination
