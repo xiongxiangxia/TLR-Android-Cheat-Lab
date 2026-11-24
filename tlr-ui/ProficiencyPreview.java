@@ -3,6 +3,8 @@ package tlr.preview;
 import android.content.Context;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
@@ -345,13 +347,20 @@ public final class ProficiencyPreview {
         panel.setBackgroundColor(Color.rgb(28, 33, 43));
         int padding = dp(context, 8);
         panel.setPadding(padding, padding, padding, padding);
-        panel.addView(label(context, "Only affects the game's high-speed modes. 1.0x uses the game's original high-speed rate. Changes are saved automatically.", 12));
+        panel.addView(label(context, "Only affects the game's high-speed modes. 1.0x uses the original high-speed rate. Both sliders are saved across restarts.", 12));
         SpeedSlider battle = new SpeedSlider(panel, settings, Setting.BATTLE_TURBO, "Battle Turbo");
         SpeedSlider field = new SpeedSlider(panel, settings, Setting.FIELD_DASH, "Field Dash");
         Button reset = button(context, "Restore Defaults");
         panel.addView(reset);
-        TextView speedStatus = label(context, settings.restoreFailed ? "Some saved settings could not be restored." : "", 12);
+        TextView speedStatus = label(context, "", 12);
         panel.addView(speedStatus);
+        if (!settings.restoreSpeeds()) {
+            speedStatus.setText("Loading saved speeds...");
+            Handler handler = new Handler(Looper.getMainLooper());
+            handler.postDelayed(() -> {
+                speedStatus.setText(settings.restoreSpeeds() ? "" : "Could not restore the saved speeds.");
+            }, 1000);
+        }
         reset.setOnClickListener(view -> {
             boolean battleReset = battle.update(Setting.BATTLE_TURBO.defaultValue);
             boolean fieldReset = field.update(Setting.FIELD_DASH.defaultValue);
@@ -447,8 +456,9 @@ public final class ProficiencyPreview {
                 value.setText(speedLabel(name, speed));
                 return true;
             } catch (IOException | ReflectiveOperationException | RuntimeException | LinkageError failure) {
-                value.setText("Could not change " + name);
-                slider.setProgress(settings.current(setting) - 2);
+                int current = settings.current(setting);
+                slider.setProgress(current - 2);
+                value.setText(speedLabel(name, current) + (current == speed ? " (could not save)" : " (could not change)"));
                 return false;
             }
         }
@@ -480,14 +490,14 @@ public final class ProficiencyPreview {
                     status.setText("Return to the field to change enemy HP.");
                 } else {
                     settings.apply(Setting.ENEMY_HP, next);
-                    status.setText("Saved for the next battle.");
+                    status.setText("Set for the next battle.");
                 }
             } catch (IOException | ReflectiveOperationException | RuntimeException | LinkageError failure) {
                 status.setText("Could not change the multiplier.");
             }
-            int saved = settings.current(Setting.ENEMY_HP);
-            slider.setProgress(Arrays.binarySearch(HP_VALUES, saved));
-            multiplier.setText("Next battle: " + scale(saved) + "x");
+            int active = settings.current(Setting.ENEMY_HP);
+            slider.setProgress(Arrays.binarySearch(HP_VALUES, active));
+            multiplier.setText("Next battle: " + scale(active) + "x");
         };
         slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
@@ -500,7 +510,7 @@ public final class ProficiencyPreview {
         panel.addView(multiplier);
         panel.addView(slider, new LinearLayout.LayoutParams(-1, -2));
         panel.addView(reset);
-        panel.addView(label(context, "Adjust outside battle. Changes are saved automatically and take effect starting with the next battle.", 12));
+        panel.addView(label(context, "Adjust outside battle. Takes effect starting with the next battle. Resets to 1.0x when the game restarts.", 12));
         panel.addView(status);
         return panel;
     }

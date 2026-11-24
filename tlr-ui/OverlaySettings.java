@@ -9,7 +9,7 @@ import java.nio.ByteOrder;
 import java.util.Arrays;
 import java.util.EnumMap;
 
-/** Restores verified gameplay settings from Android's private preferences. */
+/** Persists speeds and keeps the enemy HP multiplier in game memory for this run. */
 final class OverlaySettings {
     static final long IN_BATTLE = 0x857DBE4L;
     private static final String UE4 = "libUE4.so";
@@ -17,7 +17,7 @@ final class OverlaySettings {
     enum Setting {
         BATTLE_TURBO("battle_turbo", 0x7DFEF70L, 2),
         FIELD_DASH("field_dash", 0x7DFEF74L, 2),
-        ENEMY_HP("enemy_hp", 0x7DFEF80L, 10);
+        ENEMY_HP(null, 0x7DFEF80L, 10);
 
         final String key;
         final long offset;
@@ -47,27 +47,36 @@ final class OverlaySettings {
     private final EnumMap<Setting, Integer> values = new EnumMap<>(Setting.class);
     private Method read;
     private Method write;
-    final boolean restoreFailed;
-
     OverlaySettings(SharedPreferences preferences, ClassLoader loader) {
         this.preferences = preferences;
         this.loader = loader;
-        boolean failed = false;
         for (Setting setting : Setting.values()) {
             int value = setting.defaultValue;
             try {
-                int saved = preferences.getInt(setting.key, setting.defaultValue);
-                if (setting.accepts(saved) && saved != value) {
-                    writeVerified(setting, saved);
-                    value = saved;
-                }
+                // Reading the pending HP value also handles reattaching the menu in the same process.
+                int selected = setting == Setting.ENEMY_HP
+                        ? ByteBuffer.wrap(readBytes(setting.offset)).order(ByteOrder.LITTLE_ENDIAN).getInt()
+                        : preferences.getInt(setting.key, value);
+                if (setting.accepts(selected)) value = selected;
             } catch (IOException | ReflectiveOperationException | RuntimeException | LinkageError failure) {
-                failed = true;
-                Log.w("TLRSettings", "Could not restore " + setting.key, failure);
+                Log.w("TLRSettings", "Could not read " + setting, failure);
             }
             values.put(setting, value);
         }
-        restoreFailed = failed;
+    }
+
+    boolean restoreSpeeds() {
+        boolean restored = true;
+        for (Setting setting : Setting.values()) {
+            if (setting == Setting.ENEMY_HP) continue;
+            try {
+                writeVerified(setting, current(setting));
+            } catch (IOException | ReflectiveOperationException | RuntimeException | LinkageError failure) {
+                Log.w("TLRSettings", "Could not restore " + setting, failure);
+                restored = false;
+            }
+        }
+        return restored;
     }
 
     int current(Setting setting) {
@@ -79,17 +88,19 @@ final class OverlaySettings {
     }
 
     void apply(Setting setting, int value) throws IOException, ReflectiveOperationException {
-        if (!setting.accepts(value)) throw new IllegalArgumentException("Invalid " + setting.key);
+        if (!setting.accepts(value)) throw new IllegalArgumentException("Invalid " + setting);
         writeVerified(setting, value);
         values.put(setting, value);
-        preferences.edit().putInt(setting.key, value).apply();
+        if (setting.key != null && !preferences.edit().putInt(setting.key, value).commit()) {
+            throw new IOException("Could not save " + setting);
+        }
     }
 
     private void writeVerified(Setting setting, int value) throws IOException, ReflectiveOperationException {
         byte[] bytes = setting.encode(value);
         if (Arrays.equals(bytes, readBytes(setting.offset))) return;
         write.invoke(null, UE4, setting.offset, bytes);
-        if (!Arrays.equals(bytes, readBytes(setting.offset))) throw new IOException("Could not verify " + setting.key);
+        if (!Arrays.equals(bytes, readBytes(setting.offset))) throw new IOException("Could not verify " + setting);
     }
 
     private byte[] readBytes(long offset) throws IOException, ReflectiveOperationException {
