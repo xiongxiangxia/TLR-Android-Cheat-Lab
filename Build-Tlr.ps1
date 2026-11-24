@@ -28,13 +28,16 @@ $dexDir = Join-Path $temp 'dex'
 New-Item -ItemType Directory -Path $temp, $classes, $dexDir | Out-Null
 $ui = Join-Path $PSScriptRoot 'tlr-ui'
 $pack = Join-Path $ui 'pack_preview.py'
+$integrity = Join-Path $ui 'package_integrity.py'
 $java = Join-Path $JavaBin 'java.exe'
+$certificate = Join-Path $temp 'signer.der'
 $menu = Join-Path $temp 'rms.dex'
 $smali = Join-Path $temp 'rms-smali'
 $rebuilt = Join-Path $temp 'rms-rebuilt.dex'
 $jar = Join-Path $temp 'preview.jar'
 $base = Join-Path $temp 'base.apk'
 $unsigned = Join-Path $temp 'unsigned.apk'
+$checked = Join-Path $temp 'checked.apk'
 $aligned = Join-Path $temp 'aligned.apk'
 
 Invoke-Checked 'python' @((Join-Path $PSScriptRoot 'build_tlr_battle_speed.py'), $source, $base)
@@ -51,9 +54,12 @@ $packArgs = @($pack,'build',$base,$unsigned,$rebuilt,'--helper',(Join-Path $dexD
     '--enemy-hp','--encounter-selector')
 if ($AwakeningDelta) { $packArgs += @('--awakening-delta', (Resolve-Path -LiteralPath $AwakeningDelta).Path) }
 Invoke-Checked 'python' $packArgs
-Invoke-Checked (Join-Path $BuildTools 'zipalign.exe') @('-P','16','-f','4',$unsigned,$aligned)
+Invoke-Checked (Join-Path $JavaBin 'keytool.exe') @('-exportcert','-keystore',$Keystore,'-alias',$KeyAlias,'-storepass:env','TLR_TEST_KEY_PASSWORD','-file',$certificate)
+Invoke-Checked 'python' @($integrity,'update',$unsigned,$certificate,'--output',$checked)
+Invoke-Checked (Join-Path $BuildTools 'zipalign.exe') @('-P','16','-f','4',$checked,$aligned)
 $signer = Join-Path $BuildTools 'lib/apksigner.jar'
-Invoke-Checked $java @('-jar',$signer,'sign','--v4-signing-enabled','false','--ks',$Keystore,'--ks-key-alias',$KeyAlias,'--ks-pass','env:TLR_TEST_KEY_PASSWORD','--out',$destination,$aligned)
+Invoke-Checked $java @('-jar',$signer,'sign','--v1-signing-enabled','true','--v1-signer-name','TLRTEST','--v4-signing-enabled','false','--ks',$Keystore,'--ks-key-alias',$KeyAlias,'--ks-pass','env:TLR_TEST_KEY_PASSWORD','--out',$destination,$aligned)
 Invoke-Checked $java @('-jar',$signer,'verify','--verbose',$destination)
+Invoke-Checked 'python' @($integrity,'verify',$destination,$certificate)
 Invoke-Checked (Join-Path $BuildTools 'zipalign.exe') @('-c','-P','16','4',$destination)
 Write-Output $destination
