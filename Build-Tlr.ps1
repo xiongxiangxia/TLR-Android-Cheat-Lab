@@ -46,7 +46,7 @@ Invoke-Checked $java @('-jar', $BaksmaliJar, 'disassemble', $menu, '-o', $smali)
 Invoke-Checked 'python' @($pack, 'hook-smali', (Join-Path $smali 'com/fiveplay/mod/RMS/internal/ModMenuRMS.smali'), '--external-helper')
 Invoke-Checked $java @('-jar', $SmaliJar, 'assemble', $smali, '-o', $rebuilt)
 $sources = @((Join-Path $ui 'ProficiencyPreview.java'), (Join-Path $ui 'GameProficiency.java'),
-    (Join-Path $ui 'EncounterCatalog.java'))
+    (Join-Path $ui 'EncounterCatalog.java'), (Join-Path $ui 'OverlaySettings.java'))
 Invoke-Checked (Join-Path $JavaBin 'javac.exe') (@('-encoding','UTF-8','--release','8','-classpath',$AndroidJar,'-d',$classes) + $sources)
 Invoke-Checked (Join-Path $JavaBin 'jar.exe') @('cf', $jar, '-C', $classes, 'tlr')
 Invoke-Checked $java @('-cp',(Join-Path $BuildTools 'lib/d8.jar'),'com.android.tools.r8.D8','--min-api','24','--lib',$AndroidJar,'--output',$dexDir,$jar)

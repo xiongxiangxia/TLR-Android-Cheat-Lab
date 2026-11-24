@@ -10,9 +10,9 @@ from keystone import Ks, KS_ARCH_ARM64, KS_MODE_LITTLE_ENDIAN
 LIBRARY = 'lib/arm64-v8a/libUE4.so'
 RX_END = 0x7DFEEC7
 RX_LIMIT = 0x7DFF000
-START_STUB = 0x7DFEED0
-HP_STUB = 0x7DFEF00
-END_STUB = 0x7DFEF60
+START_STUB = 0x7DFEEC8
+HP_STUB = 0x7DFEF04
+END_STUB = 0x7DFEF58
 PENDING = 0x7DFEF80
 LATCHED = 0x857DBE0  # Zero-fill alignment before .bss inside the writable PT_LOAD.
 IN_BATTLE = LATCHED + 4
@@ -58,8 +58,7 @@ def patch(data):
         adrp x10, {IN_BATTLE & ~0xfff:#x}
         mov w8, #1
         str w8, [x10, #{IN_BATTLE & 0xfff:#x}]
-        adrp x9, {PENDING & ~0xfff:#x}
-        ldr w8, [x9, #{PENDING & 0xfff:#x}]
+        ldr w8, {PENDING:#x}
         str w8, [x10, #{LATCHED & 0xfff:#x}]
         stp d9, d8, [sp, #-0x70]!
         b {START_HOOK + 4:#x}

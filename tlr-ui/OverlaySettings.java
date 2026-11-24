@@ -1,0 +1,105 @@
+package tlr.preview;
+
+import android.content.SharedPreferences;
+import android.util.Log;
+import java.io.IOException;
+import java.lang.reflect.Method;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.util.Arrays;
+import java.util.EnumMap;
+
+/** Restores verified gameplay settings from Android's private preferences. */
+final class OverlaySettings {
+    static final long IN_BATTLE = 0x857DBE4L;
+    private static final String UE4 = "libUE4.so";
+
+    enum Setting {
+        BATTLE_TURBO("battle_turbo", 0x7DFEF70L, 2),
+        FIELD_DASH("field_dash", 0x7DFEF74L, 2),
+        ENEMY_HP("enemy_hp", 0x7DFEF80L, 10);
+
+        final String key;
+        final long offset;
+        final int defaultValue;
+
+        Setting(String key, long offset, int defaultValue) {
+            this.key = key;
+            this.offset = offset;
+            this.defaultValue = defaultValue;
+        }
+
+        boolean accepts(int value) {
+            if (this == ENEMY_HP) return value >= 1 && value <= 100 && (value <= 10 || value % 10 == 0);
+            return value >= 2 && value <= 10;
+        }
+
+        byte[] encode(int value) {
+            ByteBuffer bytes = ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN);
+            if (this == ENEMY_HP) bytes.putInt(value);
+            else bytes.putFloat(value);
+            return bytes.array();
+        }
+    }
+
+    private final SharedPreferences preferences;
+    private final ClassLoader loader;
+    private final EnumMap<Setting, Integer> values = new EnumMap<>(Setting.class);
+    private Method read;
+    private Method write;
+    final boolean restoreFailed;
+
+    OverlaySettings(SharedPreferences preferences, ClassLoader loader) {
+        this.preferences = preferences;
+        this.loader = loader;
+        boolean failed = false;
+        for (Setting setting : Setting.values()) {
+            int value = setting.defaultValue;
+            try {
+                int saved = preferences.getInt(setting.key, setting.defaultValue);
+                if (setting.accepts(saved) && saved != value) {
+                    writeVerified(setting, saved);
+                    value = saved;
+                }
+            } catch (IOException | ReflectiveOperationException | RuntimeException | LinkageError failure) {
+                failed = true;
+                Log.w("TLRSettings", "Could not restore " + setting.key, failure);
+            }
+            values.put(setting, value);
+        }
+        restoreFailed = failed;
+    }
+
+    int current(Setting setting) {
+        return values.get(setting);
+    }
+
+    boolean isInBattle() throws IOException, ReflectiveOperationException {
+        return !Arrays.equals(readBytes(IN_BATTLE), new byte[4]);
+    }
+
+    void apply(Setting setting, int value) throws IOException, ReflectiveOperationException {
+        if (!setting.accepts(value)) throw new IllegalArgumentException("Invalid " + setting.key);
+        writeVerified(setting, value);
+        values.put(setting, value);
+        preferences.edit().putInt(setting.key, value).apply();
+    }
+
+    private void writeVerified(Setting setting, int value) throws IOException, ReflectiveOperationException {
+        byte[] bytes = setting.encode(value);
+        if (Arrays.equals(bytes, readBytes(setting.offset))) return;
+        write.invoke(null, UE4, setting.offset, bytes);
+        if (!Arrays.equals(bytes, readBytes(setting.offset))) throw new IOException("Could not verify " + setting.key);
+    }
+
+    private byte[] readBytes(long offset) throws IOException, ReflectiveOperationException {
+        if (read == null) {
+            Class<?> rms = Class.forName("com.fiveplay.mod.RMS.General", false, loader);
+            write = rms.getMethod("PD", String.class, long.class, byte[].class);
+            read = rms.getMethod("GB", String.class, long.class, int.class);
+        }
+        byte[] bytes = (byte[]) read.invoke(null, UE4, offset, 4);
+        if (bytes == null || bytes.length != 4) throw new IOException("Game memory is unavailable");
+        return bytes;
+    }
+}

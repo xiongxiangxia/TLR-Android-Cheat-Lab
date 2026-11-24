@@ -2,7 +2,9 @@ package tlr.preview;
 
 import android.content.Context;
 import android.graphics.Color;
+import android.graphics.Typeface;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
@@ -11,24 +13,30 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
-import java.lang.reflect.Method;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
+import java.util.function.IntConsumer;
+import tlr.preview.OverlaySettings.Setting;
 
 /** Tabs added to the existing RMS menu. */
 public final class ProficiencyPreview {
     private ProficiencyPreview() {}
 
-    private static final long HP_SETTING = 0x7DFEF80L;
-    private static final long IN_BATTLE = 0x857DBE4L;
-    private static final String UE4 = "libUE4.so";
+    private static final long LAST_ENGINE_RATE = 0x857DBE8L;
+    private static final int MUTED_TEXT = Color.rgb(183, 195, 214);
+    private static final int ACCENT_TEXT = Color.rgb(148, 211, 246);
+    private static final int CARD_BACKGROUND = Color.rgb(38, 46, 60);
     private static final int[] HP_VALUES = {
         1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100
     };
 
     public static void attach(LinearLayout menu, ClassLoader rmsLoader) {
         Context context = menu.getContext();
+        OverlaySettings settings = new OverlaySettings(
+                context.getSharedPreferences("tlr_overlay_settings", Context.MODE_PRIVATE), rmsLoader);
         int count = menu.getChildCount();
         View[] original = new View[count];
         int[] visibility = new int[count];
@@ -36,45 +44,54 @@ public final class ProficiencyPreview {
 
         LinearLayout tabs = new LinearLayout(context);
         tabs.setOrientation(LinearLayout.HORIZONTAL);
-        tabs.setMinimumWidth(dp(context, 220));
-        Button menuTab = button(context, "原菜单");
-        Button proficiencyTab = button(context, "熟练度");
-        Button hpTab = button(context, "敌人血量");
-        Button encounterTab = button(context, "遇敌");
+        Button menuTab = button(context, "Mods");
+        Button proficiencyTab = button(context, "Proficiency");
+        Button hpTab = button(context, "Enemy HP");
+        Button encounterTab = button(context, "Encounters");
+        Button speedTab = button(context, "Speed");
         tabs.addView(menuTab, new LinearLayout.LayoutParams(0, -2, 1));
         tabs.addView(proficiencyTab, new LinearLayout.LayoutParams(0, -2, 1));
         tabs.addView(hpTab, new LinearLayout.LayoutParams(0, -2, 1));
         tabs.addView(encounterTab, new LinearLayout.LayoutParams(0, -2, 1));
+        tabs.addView(speedTab, new LinearLayout.LayoutParams(0, -2, 1));
         menu.addView(tabs, Math.min(1, count), new LinearLayout.LayoutParams(-1, -2));
 
         ProficiencyPage proficiency = new ProficiencyPage(context, rmsLoader);
         proficiency.setVisibility(View.GONE);
-        menu.addView(proficiency, new LinearLayout.LayoutParams(-1, -2));
+        menu.addView(proficiency, new LinearLayout.LayoutParams(-1, 0, 1));
 
-        View hpPage = buildHpPage(context, rmsLoader);
+        View hpPage = buildHpPage(context, settings);
         hpPage.setVisibility(View.GONE);
         menu.addView(hpPage, new LinearLayout.LayoutParams(-1, -2));
         EncounterPage encounter = new EncounterPage(context, rmsLoader);
         encounter.setVisibility(View.GONE);
         menu.addView(encounter, new LinearLayout.LayoutParams(-1, -2));
+        View speed = buildSpeedPage(context, rmsLoader, settings);
+        speed.setVisibility(View.GONE);
+        menu.addView(speed, new LinearLayout.LayoutParams(-1, 0, 1));
+        View[] pages = {proficiency, hpPage, encounter, speed};
         proficiencyTab.setOnClickListener(view -> {
-            showPage(original, visibility, proficiency, hpPage, encounter, 1);
+            showPage(original, visibility, pages, 0);
             proficiency.refresh();
         });
-        hpTab.setOnClickListener(view -> showPage(original, visibility, proficiency, hpPage, encounter, 2));
+        hpTab.setOnClickListener(view -> showPage(original, visibility, pages, 1));
         encounterTab.setOnClickListener(view -> {
-            showPage(original, visibility, proficiency, hpPage, encounter, 3);
+            showPage(original, visibility, pages, 2);
             encounter.load();
         });
-        menuTab.setOnClickListener(view -> showPage(original, visibility, proficiency, hpPage, encounter, 0));
+        speedTab.setOnClickListener(view -> showPage(original, visibility, pages, 3));
+        menuTab.setOnClickListener(view -> showPage(original, visibility, pages, -1));
     }
 
     private static final class EncounterPage extends LinearLayout {
         private final ClassLoader loader;
+        private final Spinner category;
         private final Spinner selector;
         private final TextView status;
+        private final Button reset;
         private boolean loading;
-        private int appliedPosition;
+        private List<EncounterCatalog.Option> catalog;
+        private EncounterCatalog.Option applied;
 
         EncounterPage(Context context, ClassLoader loader) {
             super(context);
@@ -83,34 +100,61 @@ public final class ProficiencyPreview {
             setBackgroundColor(Color.rgb(28, 33, 43));
             int padding = dp(context, 8);
             setPadding(padding, padding, padding, padding);
+            addView(label(context, "Replaces field encounters with the selected monster's original battle formation and enemy count. Select None to turn it off.", 12));
+            category = new Spinner(context, Spinner.MODE_DROPDOWN);
+            category.setContentDescription("Encounter category");
+            category.setAdapter(spinnerOptions(context, Arrays.asList("Regular Monsters", "Rare Monsters", "Bosses")));
+            category.setEnabled(false);
+            addView(category, new LinearLayout.LayoutParams(-1, -2));
+            category.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+                @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                    if (category.isEnabled()) showCategory();
+                }
+                @Override public void onNothingSelected(AdapterView<?> parent) {}
+            });
             selector = new Spinner(context, Spinner.MODE_DROPDOWN);
-            selector.setContentDescription("选择遇敌编成");
+            selector.setContentDescription("Select encounter");
             selector.setEnabled(false);
             addView(selector, new LinearLayout.LayoutParams(-1, -2));
-            status = label(context, "", 13);
+            status = label(context, "", 12);
             addView(status);
+            reset = button(context, "Restore Defaults");
+            reset.setEnabled(false);
+            addView(reset);
+            reset.setOnClickListener(view -> {
+                if (applyOption(catalog.get(0))) {
+                    category.setSelection(EncounterCatalog.REGULAR);
+                    showCategory();
+                }
+            });
             selector.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
                 @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
-                    if (!selector.isEnabled() || position == appliedPosition) return;
+                    if (!selector.isEnabled()) return;
                     EncounterCatalog.Option option = (EncounterCatalog.Option) parent.getItemAtPosition(position);
-                    try {
-                        EncounterCatalog.apply(loader, option);
-                        appliedPosition = position;
-                        showStatus(option);
-                    } catch (IOException | ReflectiveOperationException | RuntimeException | LinkageError failure) {
-                        android.util.Log.w("TLREncounter", "Could not apply encounter selection", failure);
-                        status.setText("设置失败，请重新选择。");
-                        selector.setSelection(appliedPosition);
-                    }
+                    if (option == applied) return;
+                    if (!applyOption(option)) showCategory();
                 }
                 @Override public void onNothingSelected(AdapterView<?> parent) {}
             });
         }
 
+        private boolean applyOption(EncounterCatalog.Option option) {
+            try {
+                EncounterCatalog.apply(loader, option);
+                applied = option;
+                showStatus(option);
+                return true;
+            } catch (IOException | ReflectiveOperationException | RuntimeException | LinkageError failure) {
+                android.util.Log.w("TLREncounter", "Could not apply encounter selection", failure);
+                status.setText("Could not change the encounter.");
+                return false;
+            }
+        }
+
         void load() {
             if (loading || selector.getAdapter() != null) return;
             loading = true;
-            status.setText("正在读取怪物列表…");
+            status.setText("Loading encounters…");
             new Thread(() -> {
                 try {
                     List<EncounterCatalog.Option> options = EncounterCatalog.read(loader);
@@ -120,7 +164,7 @@ public final class ProficiencyPreview {
                     android.util.Log.w("TLREncounter", "Could not read encounter catalog", failure);
                     post(() -> {
                         loading = false;
-                        status.setText("暂时无法读取怪物列表。读档后再打开此页。");
+                        status.setText("Load a save, then reopen this tab.");
                     });
                 }
             }, "TLR encounter catalog").start();
@@ -128,31 +172,38 @@ public final class ProficiencyPreview {
 
         private void showOptions(List<EncounterCatalog.Option> options, int current) {
             loading = false;
-            ArrayAdapter<EncounterCatalog.Option> adapter = new ArrayAdapter<EncounterCatalog.Option>(
-                    getContext(), android.R.layout.simple_spinner_item, options) {
-                @Override public View getView(int position, View convertView, android.view.ViewGroup parent) {
-                    TextView text = (TextView) super.getView(position, convertView, parent);
-                    text.setTextColor(Color.WHITE);
-                    return text;
-                }
-            };
-            adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-            selector.setAdapter(adapter);
-            appliedPosition = 0;
-            for (int i = 0; i < options.size(); i++) {
-                if (options.get(i).formation == current) {
-                    appliedPosition = i;
+            catalog = options;
+            applied = options.get(0);
+            for (EncounterCatalog.Option option : options) {
+                if (option.formation == current) {
+                    applied = option;
                     break;
                 }
             }
-            selector.setSelection(appliedPosition);
+            category.setSelection(applied.category);
+            category.setEnabled(true);
+            showCategory();
+            reset.setEnabled(true);
+            showStatus(applied);
+        }
+
+        private void showCategory() {
+            int selectedCategory = category.getSelectedItemPosition();
+            List<EncounterCatalog.Option> options = new ArrayList<>();
+            options.add(catalog.get(0));
+            if (applied.formation >= 0 && applied.category != selectedCategory) options.add(applied);
+            for (EncounterCatalog.Option option : catalog) {
+                if (option.formation >= 0 && option.category == selectedCategory) options.add(option);
+            }
+            selector.setEnabled(false);
+            selector.setAdapter(spinnerOptions(getContext(), options));
+            selector.setSelection(options.indexOf(applied));
             selector.setEnabled(true);
-            showStatus(options.get(appliedPosition));
         }
 
         private void showStatus(EncounterCatalog.Option option) {
-            status.setText(option.formation < 0 ? "野外遇敌使用原编成"
-                    : "已应用 · " + option.name + "（基础编成 " + option.count + " 只）");
+            status.setText(option.formation < 0 ? "Default field encounters"
+                    : "Applied: " + option.name + " (base formation: " + option.count + " enemies)");
         }
     }
 
@@ -162,7 +213,11 @@ public final class ProficiencyPreview {
         private final TextView status;
         private final Button refresh;
         private final ScrollView scroll;
+        private final ScrollView combatScroll;
+        private final LinearLayout body;
         private final LinearLayout details;
+        private final LinearLayout combatArts;
+        private final TextView awakening;
 
         ProficiencyPage(Context context, ClassLoader loader) {
             super(context);
@@ -174,30 +229,44 @@ public final class ProficiencyPreview {
 
             LinearLayout controls = new LinearLayout(context);
             selector = new Spinner(context, Spinner.MODE_DROPDOWN);
-            selector.setContentDescription("选择角色");
+            selector.setContentDescription("Select party member");
             selector.setEnabled(false);
-            refresh = button(context, "刷新");
+            refresh = button(context, "Refresh");
             controls.addView(selector, new LinearLayout.LayoutParams(0, -2, 1));
             controls.addView(refresh, new LinearLayout.LayoutParams(-2, -2));
             addView(controls);
-            status = label(context, "", 13);
+            status = label(context, "", 12);
             addView(status);
+            awakening = label(context, "", 12);
+            awakening.setTextColor(ACCENT_TEXT);
+            awakening.setPadding(dp(context, 4), 0, 0, dp(context, 6));
+            awakening.setVisibility(GONE);
+            addView(awakening);
 
+            body = new LinearLayout(context);
+            body.setOrientation(HORIZONTAL);
             scroll = new ScrollView(context);
             details = new LinearLayout(context);
-            details.setOrientation(VERTICAL);
+            details.setOrientation(HORIZONTAL);
             scroll.addView(details, new ScrollView.LayoutParams(-1, -2));
-            addView(scroll, new LinearLayout.LayoutParams(-1,
-                    Math.min(dp(context, 250), context.getResources().getDisplayMetrics().heightPixels / 3)));
-            scroll.setVisibility(GONE);
+            body.addView(scroll, new LinearLayout.LayoutParams(0, -1, 2));
+            combatScroll = new ScrollView(context);
+            combatArts = new LinearLayout(context);
+            combatArts.setOrientation(VERTICAL);
+            combatArts.setPadding(dp(context, 6), 0, dp(context, 4), 0);
+            combatScroll.addView(combatArts, new ScrollView.LayoutParams(-1, -2));
+            body.addView(combatScroll, new LinearLayout.LayoutParams(0, -1, 1));
+            addView(body, new LinearLayout.LayoutParams(-1, 0, 1));
+            body.setVisibility(GONE);
 
             selector.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
                 @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
-                    render(details, (GameProficiency.Member) parent.getItemAtPosition(position));
-                    scroll.scrollTo(0, 0);
+                    showMember((GameProficiency.Member) parent.getItemAtPosition(position));
                 }
                 @Override public void onNothingSelected(AdapterView<?> parent) {
                     details.removeAllViews();
+                    combatArts.removeAllViews();
+                    awakening.setVisibility(GONE);
                 }
             });
             refresh.setOnClickListener(view -> refresh());
@@ -211,8 +280,9 @@ public final class ProficiencyPreview {
             refresh.setEnabled(false);
             selector.setEnabled(false);
             status.setVisibility(VISIBLE);
-            status.setText("正在读取队伍…");
-            scroll.setVisibility(GONE);
+            status.setText("Loading party…");
+            awakening.setVisibility(GONE);
+            body.setVisibility(GONE);
             new Thread(() -> {
                 try {
                     List<GameProficiency.Member> members = GameProficiency.read(loader);
@@ -220,7 +290,7 @@ public final class ProficiencyPreview {
                 } catch (IOException | ReflectiveOperationException | RuntimeException | LinkageError failure) {
                     android.util.Log.w("TLRProficiency", "Could not read party snapshot", failure);
                     post(() -> {
-                        status.setText("暂时无法读取队伍。进入游戏或读档后点刷新。");
+                        status.setText("Load a save, then tap Refresh.");
                         selector.setAdapter(null);
                         refresh.setEnabled(true);
                     });
@@ -232,19 +302,10 @@ public final class ProficiencyPreview {
             refresh.setEnabled(true);
             if (members.isEmpty()) {
                 selector.setAdapter(null);
-                status.setText("当前没有可显示的队员。");
+                status.setText("No party members found.");
                 return;
             }
-            ArrayAdapter<GameProficiency.Member> options = new ArrayAdapter<GameProficiency.Member>(
-                    getContext(), android.R.layout.simple_spinner_item, members) {
-                @Override public View getView(int position, View convertView, android.view.ViewGroup parent) {
-                    TextView text = (TextView) super.getView(position, convertView, parent);
-                    text.setTextColor(Color.WHITE);
-                    return text;
-                }
-            };
-            options.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-            selector.setAdapter(options);
+            selector.setAdapter(spinnerOptions(getContext(), members));
             int index = 0;
             for (int i = 0; i < members.size(); i++) {
                 if (members.get(i).id == previous) {
@@ -255,81 +316,192 @@ public final class ProficiencyPreview {
             selector.setSelection(index);
             selector.setEnabled(true);
             status.setVisibility(GONE);
-            scroll.setVisibility(VISIBLE);
-            render(details, members.get(index));
+            body.setVisibility(VISIBLE);
+            showMember(members.get(index));
+        }
+
+        private void showMember(GameProficiency.Member member) {
+            awakening.setText("Awakened: " + member.awakening);
+            awakening.setVisibility(VISIBLE);
+            render(details, combatArts, member);
             scroll.scrollTo(0, 0);
+            combatScroll.scrollTo(0, 0);
         }
     }
 
-    private static void showPage(View[] original, int[] visibility, View proficiency, View hp,
-            View encounter, int page) {
-        boolean originalShown = proficiency.getVisibility() != View.VISIBLE
-                && hp.getVisibility() != View.VISIBLE && encounter.getVisibility() != View.VISIBLE;
+    private static void showPage(View[] original, int[] visibility, View[] pages, int page) {
+        boolean originalShown = true;
+        for (View item : pages) originalShown &= item.getVisibility() != View.VISIBLE;
         for (int i = 1; i < original.length; i++) {
-            if (originalShown && page != 0) visibility[i] = original[i].getVisibility();
-            if (!originalShown || page != 0) original[i].setVisibility(page == 0 ? visibility[i] : View.GONE);
+            if (originalShown && page >= 0) visibility[i] = original[i].getVisibility();
+            if (!originalShown || page >= 0) original[i].setVisibility(page < 0 ? visibility[i] : View.GONE);
         }
-        proficiency.setVisibility(page == 1 ? View.VISIBLE : View.GONE);
-        hp.setVisibility(page == 2 ? View.VISIBLE : View.GONE);
-        encounter.setVisibility(page == 3 ? View.VISIBLE : View.GONE);
+        for (int i = 0; i < pages.length; i++) pages[i].setVisibility(page == i ? View.VISIBLE : View.GONE);
     }
 
-    private static View buildHpPage(Context context, ClassLoader rmsLoader) {
+    private static View buildSpeedPage(Context context, ClassLoader loader, OverlaySettings settings) {
+        LinearLayout panel = new LinearLayout(context);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setBackgroundColor(Color.rgb(28, 33, 43));
+        int padding = dp(context, 8);
+        panel.setPadding(padding, padding, padding, padding);
+        panel.addView(label(context, "Only affects the game's high-speed modes. 1.0x uses the game's original high-speed rate. Changes are saved automatically.", 12));
+        SpeedSlider battle = new SpeedSlider(panel, settings, Setting.BATTLE_TURBO, "Battle Turbo");
+        SpeedSlider field = new SpeedSlider(panel, settings, Setting.FIELD_DASH, "Field Dash");
+        Button reset = button(context, "Restore Defaults");
+        panel.addView(reset);
+        TextView speedStatus = label(context, settings.restoreFailed ? "Some saved settings could not be restored." : "", 12);
+        panel.addView(speedStatus);
+        reset.setOnClickListener(view -> {
+            boolean battleReset = battle.update(Setting.BATTLE_TURBO.defaultValue);
+            boolean fieldReset = field.update(Setting.FIELD_DASH.defaultValue);
+            speedStatus.setText(battleReset && fieldReset ? "Defaults restored." : "Some defaults could not be restored.");
+        });
+        Button record = button(context, "Record Battle Speed");
+        TextView status = label(context, "Start recording, close the menu and play a battle. Checks run for up to 90 seconds.", 12);
+        panel.addView(record);
+        panel.addView(status);
+        record.setOnClickListener(view -> {
+            record.setEnabled(false);
+            status.setText("Recording…");
+            new Thread(() -> {
+                long end = System.nanoTime() + 90_000_000_000L;
+                int samples = 0;
+                int peakSetting = 0;
+                float peakRate = 0;
+                boolean blocked = false;
+                String result;
+                try (GameProficiency.Memory memory = new GameProficiency.Memory(loader)) {
+                    long sheets = memory.pointer(memory.plan() + 0x28);
+                    long system = memory.pointer(sheets + 234 * 64L + 0x30);
+                    long debug = memory.pointer(sheets + 215 * 64L + 0x30);
+                    while (System.nanoTime() < end) {
+                        boolean inBattle = memory.read(memory.base + OverlaySettings.IN_BATTLE, 4).getInt(0) != 0;
+                        if (!inBattle && samples > 0) break;
+                        if (inBattle) {
+                            int selected = memory.read(system + 0x9a, 2).getShort(0) & 0xffff;
+                            if (selected == 600) {
+                                selected = Math.round(memory.read(memory.base + Setting.BATTLE_TURBO.offset, 4).getFloat(0) * 100);
+                            }
+                            peakSetting = Math.max(peakSetting, selected);
+                            float rate = memory.read(memory.base + LAST_ENGINE_RATE, 4).getFloat(0);
+                            if (rate > 0 && rate <= 32) peakRate = Math.max(peakRate, rate);
+                            blocked |= memory.read(debug + 0x40c, 4).getInt(0) != 0;
+                            samples++;
+                        }
+                        Thread.sleep(100);
+                    }
+                    result = samples == 0 ? "No battle was detected."
+                            : String.format(Locale.US, "Peak setting: %.2fx%nPeak engine rate: %.2fx%n"
+                                    + "Speed changes blocked: %s%nBattle samples: %d",
+                                    peakSetting / 100f, peakRate, blocked ? "Yes" : "No", samples);
+                } catch (IOException | ReflectiveOperationException | InterruptedException | RuntimeException | LinkageError failure) {
+                    android.util.Log.w("TLRSpeed", "Could not record battle speed", failure);
+                    result = "Could not read battle speed. Load a save and try again.";
+                }
+                String finalResult = result;
+                panel.post(() -> {
+                    status.setText(finalResult);
+                    record.setEnabled(true);
+                });
+            }, "TLR speed probe").start();
+        });
+        ScrollView scroll = new ScrollView(context);
+        scroll.addView(panel, new ScrollView.LayoutParams(-1, -2));
+        return scroll;
+    }
+
+    private static final class SpeedSlider {
+        private final OverlaySettings settings;
+        private final Setting setting;
+        private final String name;
+        private final TextView value;
+        private final SeekBar slider;
+
+        SpeedSlider(LinearLayout panel, OverlaySettings settings, Setting setting, String name) {
+            this.settings = settings;
+            this.setting = setting;
+            this.name = name;
+            Context context = panel.getContext();
+            int current = settings.current(setting);
+            value = label(context, speedLabel(name, current), 14);
+            slider = new SeekBar(context);
+            slider.setContentDescription(name);
+            slider.setMax(8);
+            slider.setProgress(current - 2);
+            panel.addView(value);
+            panel.addView(slider, new LinearLayout.LayoutParams(-1, -2));
+            slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                    if (fromUser) update(progress + 2);
+                }
+                @Override public void onStartTrackingTouch(SeekBar bar) {}
+                @Override public void onStopTrackingTouch(SeekBar bar) {}
+            });
+        }
+
+        boolean update(int speed) {
+            try {
+                settings.apply(setting, speed);
+                slider.setProgress(speed - 2);
+                value.setText(speedLabel(name, speed));
+                return true;
+            } catch (IOException | ReflectiveOperationException | RuntimeException | LinkageError failure) {
+                value.setText("Could not change " + name);
+                slider.setProgress(settings.current(setting) - 2);
+                return false;
+            }
+        }
+    }
+
+    private static String speedLabel(String name, int speed) {
+        return String.format(Locale.US, "%s   %.1fx   (%dx original normal speed)", name, speed / 2.0, speed);
+    }
+
+    private static View buildHpPage(Context context, OverlaySettings settings) {
         LinearLayout panel = new LinearLayout(context);
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setBackgroundColor(Color.rgb(28, 33, 43));
         int padding = dp(context, 10);
         panel.setPadding(padding, padding, padding, padding);
 
-        TextView selected = label(context, "待应用：1 倍", 16);
-        TextView applied = label(context, "下场战斗：1 倍", 14);
+        int current = settings.current(Setting.ENEMY_HP);
+        TextView multiplier = label(context, "Next battle: " + scale(current) + "x", 14);
+        TextView status = label(context, "", 12);
         SeekBar slider = new SeekBar(context);
         slider.setMax(HP_VALUES.length - 1);
-        slider.setProgress(9);
-        slider.setContentDescription("敌人血量倍率");
-        Button apply = button(context, "应用");
-        apply.setEnabled(false);
-        final int[] appliedValue = {10};
+        slider.setProgress(Arrays.binarySearch(HP_VALUES, current));
+        slider.setContentDescription("Enemy HP multiplier");
+        Button reset = button(context, "Restore Defaults");
 
+        IntConsumer applyHp = next -> {
+            try {
+                if (settings.isInBattle()) {
+                    status.setText("Return to the field to change enemy HP.");
+                } else {
+                    settings.apply(Setting.ENEMY_HP, next);
+                    status.setText("Saved for the next battle.");
+                }
+            } catch (IOException | ReflectiveOperationException | RuntimeException | LinkageError failure) {
+                status.setText("Could not change the multiplier.");
+            }
+            int saved = settings.current(Setting.ENEMY_HP);
+            slider.setProgress(Arrays.binarySearch(HP_VALUES, saved));
+            multiplier.setText("Next battle: " + scale(saved) + "x");
+        };
         slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
-                int next = HP_VALUES[progress];
-                selected.setText("待应用：" + scale(next) + " 倍");
-                apply.setEnabled(next != appliedValue[0]);
+                if (fromUser) applyHp.accept(HP_VALUES[progress]);
             }
             @Override public void onStartTrackingTouch(SeekBar bar) {}
             @Override public void onStopTrackingTouch(SeekBar bar) {}
         });
-        apply.setOnClickListener(view -> {
-            int next = HP_VALUES[slider.getProgress()];
-            byte[] value = {(byte) next, 0, 0, 0};
-            try {
-                Class<?> rms = Class.forName("com.fiveplay.mod.RMS.General", false, rmsLoader);
-                Method write = rms.getMethod("PD", String.class, long.class, byte[].class);
-                Method read = rms.getMethod("GB", String.class, long.class, int.class);
-                byte[] battle = (byte[]) read.invoke(null, UE4, IN_BATTLE, 4);
-                if (!Arrays.equals(battle, new byte[4])) {
-                    applied.setText("战斗中无法应用，请回到地图后再点应用。");
-                    return;
-                }
-                write.invoke(null, UE4, HP_SETTING, value);
-                if (!Arrays.equals(value, (byte[]) read.invoke(null, UE4, HP_SETTING, value.length))) {
-                    applied.setText("应用失败：无法核对倍率");
-                    return;
-                }
-            } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
-                applied.setText("应用失败：修改器未能读取倍率");
-                return;
-            }
-            appliedValue[0] = next;
-            applied.setText("已应用 · 下场战斗：" + scale(next) + " 倍");
-            apply.setEnabled(false);
-        });
-        panel.addView(selected);
+        reset.setOnClickListener(view -> applyHp.accept(Setting.ENEMY_HP.defaultValue));
+        panel.addView(multiplier);
         panel.addView(slider, new LinearLayout.LayoutParams(-1, -2));
-        panel.addView(apply, new LinearLayout.LayoutParams(-1, -2));
-        panel.addView(applied);
-        panel.addView(label(context, "请在开战前应用。战斗中无法应用。", 12));
+        panel.addView(reset);
+        panel.addView(label(context, "Adjust outside battle. Changes are saved automatically and take effect starting with the next battle.", 12));
+        panel.addView(status);
         return panel;
     }
 
@@ -337,26 +509,93 @@ public final class ProficiencyPreview {
         return tenths < 10 ? "0." + tenths : String.valueOf(tenths / 10);
     }
 
-    private static void render(LinearLayout details, GameProficiency.Member member) {
+    private static void render(LinearLayout details, LinearLayout combatArts, GameProficiency.Member member) {
         details.removeAllViews();
-        if (member == null) return;
+        combatArts.removeAllViews();
         Context context = details.getContext();
+        LinearLayout[] columns = {new LinearLayout(context), new LinearLayout(context)};
+        for (LinearLayout column : columns) {
+            column.setOrientation(LinearLayout.VERTICAL);
+            column.setPadding(0, 0, dp(context, 6), 0);
+            details.addView(column, new LinearLayout.LayoutParams(0, -2, 1));
+        }
         for (int index = 0; index < GameProficiency.LABELS.length; index++) {
             String[] group = GameProficiency.LABELS[index];
-            TextView heading = label(context, group[0], 16);
-            heading.setPadding(0, dp(context, 8), 0, 0);
-            details.addView(heading);
+            LinearLayout card = addCard(columns[index / 2]);
+            card.addView(heading(context, group[0]));
             for (int i = 1; i < group.length; i++) {
                 int level = member.levels[index][i - 1];
-                details.addView(label(context, group[i] + "   " + (level >= 0 ? "Lv. " + level : "—"), 14));
+                LinearLayout row = new LinearLayout(context);
+                row.setPadding(0, dp(context, 4), 0, 0);
+                row.addView(label(context, group[i], 12), new LinearLayout.LayoutParams(0, -2, 1));
+                TextView rank = label(context, level >= 0 ? "Lv. " + level : "—", 12);
+                rank.setTextColor(ACCENT_TEXT);
+                row.addView(rank);
+                card.addView(row, new LinearLayout.LayoutParams(-1, -2));
+                String progress = member.categoryXp[index][i - 1];
+                if (progress != null) card.addView(secondary(context, progress));
             }
         }
+        combatArts.addView(heading(context, "Combat Arts"));
+        if (member.combatArts.isEmpty()) combatArts.addView(secondary(context, "—"));
+        for (String art : member.combatArts) {
+            LinearLayout card = addCard(combatArts);
+            String[] lines = art.split("\n", 2);
+            card.addView(label(context, lines[0], 12));
+            if (lines.length > 1) card.addView(secondary(context, lines[1]));
+        }
+    }
+
+    private static LinearLayout addCard(LinearLayout parent) {
+        Context context = parent.getContext();
+        LinearLayout card = new LinearLayout(context);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackgroundColor(CARD_BACKGROUND);
+        int padding = dp(context, 7);
+        card.setPadding(padding, padding, padding, padding);
+        LinearLayout.LayoutParams bounds = new LinearLayout.LayoutParams(-1, -2);
+        bounds.setMargins(0, 0, 0, dp(context, 5));
+        parent.addView(card, bounds);
+        return card;
+    }
+
+    private static TextView heading(Context context, String text) {
+        TextView heading = label(context, text, 14);
+        heading.setTypeface(null, Typeface.BOLD);
+        heading.setTextColor(ACCENT_TEXT);
+        heading.setPadding(0, 0, 0, dp(context, 4));
+        return heading;
+    }
+
+    private static TextView secondary(Context context, String text) {
+        TextView line = label(context, text, 11);
+        line.setTextColor(MUTED_TEXT);
+        return line;
+    }
+
+    private static <T> ArrayAdapter<T> spinnerOptions(Context context, List<T> options) {
+        ArrayAdapter<T> adapter = new ArrayAdapter<T>(context, android.R.layout.simple_spinner_item, options) {
+            @Override public View getView(int position, View convertView, ViewGroup parent) {
+                TextView text = (TextView) super.getView(position, convertView, parent);
+                text.setTextColor(Color.WHITE);
+                text.setTextSize(12);
+                return text;
+            }
+
+            @Override public View getDropDownView(int position, View convertView, ViewGroup parent) {
+                TextView text = (TextView) super.getDropDownView(position, convertView, parent);
+                text.setTextSize(12);
+                return text;
+            }
+        };
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        return adapter;
     }
 
     private static Button button(Context context, String text) {
         Button button = new Button(context);
         button.setText(text);
-        button.setTextSize(13);
+        button.setTextSize(12);
         return button;
     }
 

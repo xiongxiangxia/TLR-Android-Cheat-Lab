@@ -12,6 +12,9 @@ import java.util.List;
 import java.util.Map;
 
 final class EncounterCatalog {
+    static final int REGULAR = 0;
+    static final int RARE = 1;
+    static final int BOSS = 2;
     private static final String LIBRARY = "libUE4.so";
     private static final long SELECTION = 0x7dfef84L;
     private static final int FORMATION_WIDTH = 48;
@@ -23,13 +26,15 @@ final class EncounterCatalog {
         final String name;
         final int formation;
         final int count;
+        final int category;
         private final int priority;
 
-        Option(String name, int formation, int count, int priority) {
+        Option(String name, int formation, int count, int priority, int category) {
             this.name = name;
             this.formation = formation;
             this.count = count;
             this.priority = priority;
+            this.category = category;
         }
 
         @Override public String toString() {
@@ -63,7 +68,7 @@ final class EncounterCatalog {
                     name = GameProficiency.readName(memory, characters, words, strings, stringCount, character);
                     characterNames.put(character, name);
                 }
-                if (!name.startsWith("角色 #") && !name.equals("Dummy")) names[id] = name;
+                if (!name.startsWith(GameProficiency.MISSING_NAME_PREFIX) && !name.equals("Dummy")) names[id] = name;
             }
             if (memory.plan() != plan || memory.pointer(plan + 0x28) != sheetAddress) {
                 throw new IOException("Game data changed while reading encounters");
@@ -86,20 +91,29 @@ final class EncounterCatalog {
                 if (id < 0 || id >= names.length || names[id] == null) continue;
                 String name = names[id];
                 if (!presentAtAllRanks(formations, names, start, slots, name)) continue;
-                int hp = monsters.getInt(id * MONSTER_WIDTH + 12);
+                int monster = id * MONSTER_WIDTH;
+                int hp = monsters.getInt(monster + 12);
                 // Prefer actual combat rows over naming templates, then a solo encounter when available.
                 int priority = (hp > 1 ? 4096 : 0) - count * 10 + (slot == 0 ? 1 : 0);
                 Option current = options.get(name);
                 if (current == null || priority > current.priority) {
-                    String display = name.equalsIgnoreCase("Bai Ze") || name.equals("白沢") ? "白泽 · " + name : name;
-                    options.put(name, new Option(display, start, count, priority));
+                    int category = monsters.get(monster + 5) != 0 ? BOSS
+                            : monsters.get(monster + 4) != 0 ? RARE : REGULAR;
+                    // Some mobile boss variants use the rare flag and a boss-specific music cue.
+                    int encounter = start * FORMATION_WIDTH;
+                    int music = formations.get(encounter + 7);
+                    if (category == RARE && formations.get(encounter + 6) != 0
+                            && (music == 5 || music == -1)) {
+                        category = BOSS;
+                    }
+                    options.put(name, new Option(name, start, count, priority, category));
                 }
             }
         }
         List<Option> sorted = new ArrayList<>(options.values());
         Collator collator = Collator.getInstance();
         sorted.sort((left, right) -> collator.compare(left.name, right.name));
-        sorted.add(0, new Option("无", -1, 0, 0));
+        sorted.add(0, new Option("None", -1, 0, 0, REGULAR));
         return sorted;
     }
 

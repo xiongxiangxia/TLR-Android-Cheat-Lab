@@ -44,3 +44,15 @@
     invoke-static {v1, v2, v0}, Landroid/util/Log;->e(Ljava/lang/String;Ljava/lang/String;Ljava/lang/Throwable;)I
     return-void
 .end method
+.method private static setTlrEnglish()V
+    .locals 3
+
+    sget-object v0, Lcom/fiveplay/mod/RMS/internal/ModMenuRMS;->statusModMenuItem:Ljava/util/List;
+    const/4 v1, 0x0
+    invoke-interface {v0, v1}, Ljava/util/List;->get(I)Ljava/lang/Object;
+    move-result-object v0
+    check-cast v0, [Ljava/lang/Object;
+    sget-object v2, Lcom/fiveplay/mod/RMS/internal/ModMenuRMS$Language;->English:Lcom/fiveplay/mod/RMS/internal/ModMenuRMS$Language;
+    aput-object v2, v0, v1
+    return-void
+.end method

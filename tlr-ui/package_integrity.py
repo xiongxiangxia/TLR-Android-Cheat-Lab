@@ -14,6 +14,8 @@ CONFIG_OFFSET = 0x5E68
 CONFIG_SIZE = 0x1264
 SIGNER_NAME = 'TLRTEST'
 SIGNATURE = f'META-INF/{SIGNER_NAME}.RSA'
+CRC64_POLYNOMIAL = 0xC96C5795D7870F42
+CRC64_MASK = (1 << 64) - 1
 FILE_RULE = re.compile(rb'^\?apk\["([^"]+)", 0x[0-9A-F]+\]', re.MULTILINE)
 LIB_RULE = re.compile(rb'^\?lib\["([^"]+)", "[0-9A-F]+"\]', re.MULTILINE)
 SIGN_RULE = re.compile(rb'^\?sign\["[^"]+", "[0-9A-F]+", 0x[0-9A-F]+, 0x[0-9A-F]+\]', re.MULTILINE)
@@ -51,6 +53,40 @@ def write_config(library, config):
     return library[:CONFIG_OFFSET] + block + library[CONFIG_OFFSET + CONFIG_SIZE:]
 
 
+def rms_checksum(library):
+    # RMS stores its CRC-64/XZ in PT_GNU_STACK's virtual address and
+    # substitutes 1 for that field while hashing the complete library.
+    phoff, = struct.unpack_from('<Q', library, 32)
+    count, = struct.unpack_from('<H', library, 56)
+    if library[:6] != b'\x7fELF\x02\x01' or phoff != 64 or count != 9:
+        raise ValueError('Unexpected RMS ELF header')
+    # The RMS loader reads 56-byte ELF64 headers regardless of e_phentsize.
+    offsets = [pos + 16 for pos in range(phoff, phoff + count * 56, 56)
+               if struct.unpack_from('<I', library, pos)[0] == 0x6474E551]
+    if len(offsets) != 1:
+        raise ValueError('Expected one PT_GNU_STACK header in RMS')
+    offset, = offsets
+    canonical = bytearray(library)
+    struct.pack_into('<Q', canonical, offset, 1)
+    crc = CRC64_MASK
+    for value in canonical:
+        crc ^= value
+        for _ in range(8):
+            crc = (crc >> 1) ^ (CRC64_POLYNOMIAL if crc & 1 else 0)
+    return offset, crc ^ CRC64_MASK
+
+
+def rms_code_checksum(library):
+    # This RMS build runs a separate CRC-32 over the executable PT_LOAD
+    # starting at 0x2a0, after the loadable headers. The expected value
+    # lives in the low 32 bits of PT_GNU_STACK's physical address.
+    if struct.unpack_from('<II6Q', library, 64 + 56)[:7] != (1, 5, 0, 0, 0, 0x5a70, 0x5a70):
+        raise ValueError('Unexpected RMS executable segment')
+    if struct.unpack_from('<I', library, 64 + 7 * 56)[0] != 0x6474E551:
+        raise ValueError('Unexpected RMS stack header')
+    return 64 + 7 * 56 + 24, zlib.crc32(library[0x2a0:0x5a70])
+
+
 def expected_config(package, config, certificate):
     if len(certificate) < 32 or not certificate.startswith(b'\x30'):
         raise ValueError('Expected a DER-encoded RSA signer certificate')
@@ -79,7 +115,11 @@ def update(source, destination, certificate):
     with ZipFile(source) as package:
         library = package.read(RMS)
         config = expected_config(package, read_config(library), certificate)
-        library = write_config(library, config)
+        library = bytearray(write_config(library, config))
+        code_offset, code_checksum = rms_code_checksum(library)
+        struct.pack_into('<I', library, code_offset, code_checksum)
+        offset, checksum = rms_checksum(library)
+        struct.pack_into('<Q', library, offset, checksum)
         with destination.open('xb') as stream, ZipFile(stream, 'w') as rebuilt:
             for entry in package.infolist():
                 if entry.filename.startswith('META-INF/') and entry.filename.upper().endswith(
@@ -92,7 +132,14 @@ def update(source, destination, certificate):
 
 def verify(apk, certificate):
     with ZipFile(apk) as package:
-        config = read_config(package.read(RMS))
+        library = package.read(RMS)
+        code_offset, code_checksum = rms_code_checksum(library)
+        if struct.unpack_from('<I', library, code_offset)[0] != code_checksum:
+            raise ValueError('RMS executable checksum does not match the library')
+        offset, checksum = rms_checksum(library)
+        if struct.unpack_from('<Q', library, offset)[0] != checksum:
+            raise ValueError('RMS native self-check does not match the library')
+        config = read_config(library)
         if config != expected_config(package, config, certificate):
             raise ValueError('RMS checks disagree with the signed APK contents')
         signature = package.read(SIGNATURE)

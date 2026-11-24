@@ -10,9 +10,14 @@ import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.nio.channels.FileChannel;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 final class GameProficiency {
+    static final String MISSING_NAME_PREFIX = "Character #";
     private static final String LIBRARY = "libUE4.so";
     private static final long GLOBAL_RELOCATION = 0x8501fb0L;
     private static final long GLOBAL_STORAGE_OFFSET = 0x8828868L;
@@ -25,12 +30,25 @@ final class GameProficiency {
     private static final int ITEM = 251;
     private static final int MAGIC = 253;
     private static final int CHARACTER = 262;
+    private static final int AWAKENING = 298;
+    private static final int AWAKENED_OFFSET = 0x20a;
+    private static final int ACTION_WIDTH = 164;
+    private static final int USABLE_SKILL_WIDTH = 1056;
+    private static final int USABLE_SKILL_SLOTS = 200;
+    private static final int SKILL_RECORD_SIZE = 12;
+    private static final int BASE_LEVEL_OFFSET = 8;
+    private static final int ARTS_ROWS = 1598;
+    private static final int ARTS_ROW_WIDTH = 384;
+    private static final int ART_RECORD_SIZE = 24;
+    private static final int[] CATEGORY_ROW_FIELDS = {494, 496, 492, 490};
+    private static final int[] CATEGORY_XP_COLUMNS = {56, 84, 32, 4};
+    private static final String[] ART_VARIANTS = {"Swift", "Nimble", "Base", "Mighty", "Peerless"};
 
     static final String[][] LABELS = {
-        {"法术", "突击", "狙击", "工作", "救助", "战术", "战略", "禁忌"},
-        {"道具技能", "草药", "药水", "膏药", "炸药", "魔片", "陷阱"},
-        {"武器类别", "剑", "刀", "斧", "锤", "枪", "杖"},
-        {"持法", "单手持", "单手武器双手持", "两手两刀", "双手武器", "四手四刀", "四手双持（单手武器）", "四手双持（双手武器）"}
+        {"Mystic Arts", "Invocations", "Evocations", "Hexes", "Remedies", "Psionics", "Wards", "Arcana"},
+        {"Item Arts", "Herbs", "Potions", "Lotions", "Explosives", "Shards", "Traps"},
+        {"Weapons", "Sword", "Katana", "Axe", "Mace", "Spear", "Staff"},
+        {"Wield Styles", "One-Handed", "Power Grip", "Dual Wield", "Two-Handed", "Quad Wield", "Dual One-Handed", "Dual Power Grip"}
     };
 
     private GameProficiency() {}
@@ -48,16 +66,23 @@ final class GameProficiency {
         final String name;
         final boolean active;
         final int[][] levels;
+        final String[][] categoryXp;
+        final String awakening;
+        final Set<String> combatArts;
 
-        Member(int id, String name, boolean active, int[][] levels) {
+        Member(int id, String name, boolean active, int[][] levels, String[][] categoryXp,
+                String awakening, Set<String> combatArts) {
             this.id = id;
             this.name = name;
             this.active = active;
             this.levels = levels;
+            this.categoryXp = categoryXp;
+            this.awakening = awakening;
+            this.combatArts = combatArts;
         }
 
         @Override public String toString() {
-            return name + (active ? "（出战）" : "（板凳）");
+            return name + (active ? " (Active)" : " (Reserve)");
         }
     }
 
@@ -71,7 +96,7 @@ final class GameProficiency {
         long global = memory.pointer(globalSlot);
         long plan = memory.pointer(global + 0x28);
         long sheets = memory.pointer(plan + 0x28);
-        ByteBuffer descriptors = memory.read(sheets, (CHARACTER + 1) * 64);
+        ByteBuffer descriptors = memory.read(sheets, (AWAKENING + 1) * 64);
         ByteBuffer units = sheet(memory, descriptors, UNIT, 528, UNIT_LIMIT);
         ByteBuffer unions = sheet(memory, descriptors, PARTY_UNION, 88, 8);
         ByteBuffer[] groups = {
@@ -87,7 +112,21 @@ final class GameProficiency {
         if (stringCount <= 0 || stringCount > 150000) throw new IOException("Invalid name table");
         long strings = stringHeader.getLong(0);
 
-        List<Member> roster = readMembers(memory, units, unions, groups, characters, words, strings, stringCount);
+        ByteBuffer awakening = sheet(memory, descriptors, AWAKENING, 8, 33);
+        boolean[] eligible = new boolean[UNIT_LIMIT];
+        for (int row = 0; row < 33; row++) {
+            int id = awakening.getShort(row * 8);
+            if (id >= 0 && id < UNIT_LIMIT) eligible[id] = true;
+        }
+        ByteBuffer usable = sheet(memory, descriptors, 254, USABLE_SKILL_WIDTH, UNIT_LIMIT);
+        ByteBuffer actions = sheet(memory, descriptors, 72, ACTION_WIDTH, 2760);
+        ByteBuffer actionWords = sheet(memory, descriptors, 29, 20, 2355);
+        ByteBuffer categoryGrowth = sheet(memory, descriptors, 272, 108, 32);
+        ByteBuffer artStats = sheet(memory, descriptors, 246, ARTS_ROW_WIDTH, ARTS_ROWS);
+        ByteBuffer artGrowth = sheet(memory, descriptors, 73, 20, 14);
+        ByteBuffer directionGrowth = sheet(memory, descriptors, 70, 76, 1);
+        List<Member> roster = readMembers(memory, units, unions, groups, characters, words, strings, stringCount,
+                eligible, usable, actions, actionWords, categoryGrowth, artStats, artGrowth, directionGrowth);
         if (memory.pointer(globalSlot) != global || memory.pointer(global + 0x28) != plan
                 || memory.pointer(plan + 0x28) != sheets) {
             throw new IOException("Game data changed while reading the party");
@@ -96,39 +135,112 @@ final class GameProficiency {
     }
 
     private static List<Member> readMembers(Reader memory, ByteBuffer units, ByteBuffer unions,
-            ByteBuffer[] groups, ByteBuffer characters, ByteBuffer words, long strings, int stringCount)
+            ByteBuffer[] groups, ByteBuffer characters, ByteBuffer words, long strings, int stringCount,
+            boolean[] eligible, ByteBuffer usable, ByteBuffer actions, ByteBuffer actionWords,
+            ByteBuffer categoryGrowth, ByteBuffer artStats, ByteBuffer artGrowth, ByteBuffer directionGrowth)
             throws IOException, ReflectiveOperationException {
         List<Member> roster = new ArrayList<>();
+        Map<Integer, String> artLabels = new HashMap<>();
         for (int id = 0; id < UNIT_LIMIT; id++) {
             int unit = id * 528;
             if (units.get(unit + 1) == 0) continue;
             int character = units.getShort(unit + 4) & 0xffff;
             String name = readName(memory, characters, words, strings, stringCount, character);
             int[][] levels = new int[groups.length][];
+            String[][] categoryXp = new String[groups.length][];
             for (int group = 0; group < groups.length; group++) {
                 int size = LABELS[group].length - 1;
                 levels[group] = new int[size];
+                categoryXp[group] = new String[size];
+                int row = units.getShort(unit + CATEGORY_ROW_FIELDS[group]);
                 for (int category = 0; category < size; category++) {
-                    levels[group][category] = groups[group].get((id * size + category) * 12 + 9);
+                    levels[group][category] = -1;
+                    if (row < 0 || row >= UNIT_LIMIT) continue;
+                    int record = (row * size + category) * SKILL_RECORD_SIZE;
+                    int level = groups[group].get(record + BASE_LEVEL_OFFSET);
+                    levels[group][category] = level;
+                    if (level > 0 && level <= categoryGrowth.capacity() / 108) {
+                        int xp = groups[group].getInt(record);
+                        int threshold = level == categoryGrowth.capacity() / 108 ? -1
+                                : categoryGrowth.getInt(level * 108 + CATEGORY_XP_COLUMNS[group] + category * 4);
+                        if (xp >= 0) categoryXp[group][category] = xpProgress(xp, threshold);
+                    }
                 }
             }
             int union = units.get(unit + 8);
             boolean active = union >= 0 && union < 8 && unions.get(union * 88) != 0;
-            roster.add(new Member(id, name, active, levels));
+            String awakening = !eligible[id] ? "—" : units.get(unit + AWAKENED_OFFSET) != 0 ? "Yes" : "No";
+            Set<String> combatArts = new LinkedHashSet<>();
+            int usableRow = units.getShort(unit + 498);
+            for (int slot = 0; usableRow >= 0 && usableRow < UNIT_LIMIT && slot < USABLE_SKILL_SLOTS; slot++) {
+                int action = usable.getShort(usableRow * USABLE_SKILL_WIDTH + slot * 2);
+                if (action < 0 || action >= actions.capacity() / ACTION_WIDTH) continue;
+                int entry = action * ACTION_WIDTH;
+                int category = actions.getShort(entry + 44) - 1;
+                int rank = actions.get(entry + 20);
+                if (category < 0 || category >= 7 || rank < 1 || rank > 5) continue;
+                String label = artLabels.get(action);
+                if (label == null) {
+                    label = readWord(memory, actionWords, strings, stringCount, actions.getShort(entry));
+                    if (label.isEmpty()) continue;
+                    artLabels.put(action, label);
+                }
+                int direction = actions.get(entry + 21);
+                label += "  ·  Lv. " + rank;
+                if (direction >= -2 && direction <= 2) label += "  ·  " + ART_VARIANTS[direction + 2];
+                int growthRow = units.getShort(unit + 436 + category * 2);
+                int artSlot = actions.get(entry + 46);
+                int artCurve = actions.getShort(entry + 42);
+                if (growthRow >= 0 && growthRow < ARTS_ROWS && artSlot >= 0 && artSlot < 16
+                        && artCurve >= 0 && artCurve < artGrowth.capacity() / 20) {
+                    int record = growthRow * ARTS_ROW_WIDTH + artSlot * ART_RECORD_SIZE;
+                    int artXp = artStats.getInt(record);
+                    int storedRank = artStats.get(record + 8);
+                    if (storedRank >= 1 && storedRank <= 5 && artXp >= 0) {
+                        int threshold = storedRank == 5 ? -1 : artGrowth.getInt(artCurve * 20 + storedRank * 4);
+                        label += "\n" + xpProgress(artXp, threshold) + "  ·  "
+                                + directionProgress(artStats.getInt(record + 12), directionGrowth);
+                    }
+                }
+                combatArts.add(label);
+            }
+            roster.add(new Member(id, name, active, levels, categoryXp, awakening, combatArts));
         }
         return roster;
     }
 
+    private static String xpProgress(int xp, int threshold) {
+        if (threshold < 0) return xp + " XP · Max";
+        return xp + " XP · " + Math.max(0, threshold - xp) + " to next";
+    }
+
+    private static String directionProgress(int xp, ByteBuffer thresholds) {
+        int nimble = thresholds.getInt(32);
+        int swift = thresholds.getInt(28);
+        int mighty = thresholds.getInt(40);
+        int peerless = thresholds.getInt(44);
+        String prefix = "Dir. XP " + (xp > 0 ? "+" : "") + xp;
+        if (xp >= peerless || xp <= swift) return prefix + " · Max";
+        if (xp >= mighty) return prefix + " · " + (peerless - xp) + " to Peerless";
+        if (xp <= nimble) return prefix + " · " + (xp - swift) + " to Swift";
+        return prefix + " · " + (mighty - xp) + " to Mighty / " + (xp - nimble) + " to Nimble";
+    }
+
     static String readName(Reader memory, ByteBuffer characters, ByteBuffer words,
             long strings, int count, int character) throws IOException, ReflectiveOperationException {
-        if (character >= characters.capacity() / 128) return "角色 #" + character;
-        int word = characters.getShort(character * 128);
-        if (word < 0 || word >= words.capacity() / 20) return "角色 #" + character;
+        if (character >= characters.capacity() / 128) return MISSING_NAME_PREFIX + character;
+        String name = readWord(memory, words, strings, count, characters.getShort(character * 128));
+        return name.isEmpty() ? MISSING_NAME_PREFIX + character : name;
+    }
+
+    private static String readWord(Reader memory, ByteBuffer words, long strings, int count, int word)
+            throws IOException, ReflectiveOperationException {
+        if (word < 0 || word >= words.capacity() / 20) return "";
         int index = words.getInt(word * 20);
-        if (index < 0 || index >= count) return "角色 #" + character;
+        if (index < 0 || index >= count) return "";
         ByteBuffer text = memory.read(strings + index * 16L, 12);
         int length = text.getInt(8);
-        if (length < 2 || length > 256 || length % 2 != 0) return "角色 #" + character;
+        if (length < 2 || length > 256 || length % 2 != 0) return "";
         byte[] raw = new byte[length];
         memory.read(text.getLong(0), length).get(raw);
         String value = new String(raw, StandardCharsets.UTF_16LE);
@@ -141,8 +253,7 @@ final class GameProficiency {
                 break;
             }
         }
-        String name = value.substring(start, end).trim();
-        return name.isEmpty() ? "角色 #" + character : name;
+        return value.substring(start, end).trim();
     }
 
     static ByteBuffer sheet(Reader memory, ByteBuffer descriptors, int index, int width, int count)

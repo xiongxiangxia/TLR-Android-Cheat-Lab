@@ -6,7 +6,7 @@ from keystone import Ks, KS_ARCH_ARM64, KS_MODE_LITTLE_ENDIAN
 
 HOOK = 0x5746488
 PENDING = 0x7DFEF84
-STUB = 0x7DFEF90
+STUB = 0x7DFEF88
 RX_LIMIT = 0x7DFF000
 FORMATION_COUNT = 13695
 
@@ -39,8 +39,7 @@ def patch(data):
         ldr w8, [sp, #8]
         cmp w8, #1
         b.lt original
-        adrp x9, {PENDING & ~0xfff:#x}
-        ldr w9, [x9, #{PENDING & 0xfff:#x}]
+        ldr w9, {PENDING:#x}
         sub w9, w9, #1
         mov w10, #{FORMATION_COUNT}
         cmp w9, w10
