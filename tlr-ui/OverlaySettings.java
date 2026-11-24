@@ -97,13 +97,16 @@ final class OverlaySettings {
     }
 
     private void writeVerified(Setting setting, int value) throws IOException, ReflectiveOperationException {
-        byte[] bytes = setting.encode(value);
-        if (Arrays.equals(bytes, readBytes(setting.offset))) return;
-        write.invoke(null, UE4, setting.offset, bytes);
-        if (!Arrays.equals(bytes, readBytes(setting.offset))) throw new IOException("Could not verify " + setting);
+        writeBytes(setting.offset, setting.encode(value));
     }
 
-    private byte[] readBytes(long offset) throws IOException, ReflectiveOperationException {
+    void writeBytes(long offset, byte[] bytes) throws IOException, ReflectiveOperationException {
+        if (Arrays.equals(bytes, readBytes(offset))) return;
+        write.invoke(null, UE4, offset, bytes);
+        if (!Arrays.equals(bytes, readBytes(offset))) throw new IOException("Could not verify game memory write");
+    }
+
+    byte[] readBytes(long offset) throws IOException, ReflectiveOperationException {
         if (read == null) {
             Class<?> rms = Class.forName("com.fiveplay.mod.RMS.General", false, loader);
             write = rms.getMethod("PD", String.class, long.class, byte[].class);

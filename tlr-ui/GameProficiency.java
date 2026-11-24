@@ -22,7 +22,10 @@ final class GameProficiency {
     private static final long GLOBAL_RELOCATION = 0x8501fb0L;
     private static final long GLOBAL_STORAGE_OFFSET = 0x8828868L;
     private static final int UNIT_LIMIT = 404;
+    private static final int WORD_IMPRESSIONS = 33;
     private static final int WORD_CHARACTER = 36;
+    private static final int WORD_CLASSES = 60;
+    private static final int IMPRESSIONS = 84;
     private static final int PARTY_UNION = 237;
     private static final int UNIT = 245;
     private static final int WEAPON = 248;
@@ -30,7 +33,10 @@ final class GameProficiency {
     private static final int ITEM = 251;
     private static final int MAGIC = 253;
     private static final int CHARACTER = 262;
+    private static final int CLASSES = 263;
     private static final int AWAKENING = 298;
+    private static final int BATTLE_PC_ID_OFFSET = 6;
+    private static final int CLASS_ID_OFFSET = 10;
     private static final int AWAKENED_OFFSET = 0x20a;
     private static final int ACTION_WIDTH = 164;
     private static final int USABLE_SKILL_WIDTH = 1056;
@@ -68,21 +74,33 @@ final class GameProficiency {
         final int[][] levels;
         final String[][] categoryXp;
         final String awakening;
+        final ClassInfo job;
         final Set<String> combatArts;
 
         Member(int id, String name, boolean active, int[][] levels, String[][] categoryXp,
-                String awakening, Set<String> combatArts) {
+                String awakening, ClassInfo job, Set<String> combatArts) {
             this.id = id;
             this.name = name;
             this.active = active;
             this.levels = levels;
             this.categoryXp = categoryXp;
             this.awakening = awakening;
+            this.job = job;
             this.combatArts = combatArts;
         }
 
         @Override public String toString() {
             return name + (active ? " (Active)" : " (Reserve)");
+        }
+    }
+
+    static final class ClassInfo {
+        final String name;
+        final Set<String> bonuses;
+
+        ClassInfo(String name, Set<String> bonuses) {
+            this.name = name;
+            this.bonuses = bonuses;
         }
     }
 
@@ -125,8 +143,9 @@ final class GameProficiency {
         ByteBuffer artStats = sheet(memory, descriptors, 246, ARTS_ROW_WIDTH, ARTS_ROWS);
         ByteBuffer artGrowth = sheet(memory, descriptors, 73, 20, 14);
         ByteBuffer directionGrowth = sheet(memory, descriptors, 70, 76, 1);
+        ClassCatalog classes = new ClassCatalog(memory, descriptors, strings, stringCount);
         List<Member> roster = readMembers(memory, units, unions, groups, characters, words, strings, stringCount,
-                eligible, usable, actions, actionWords, categoryGrowth, artStats, artGrowth, directionGrowth);
+                eligible, usable, actions, actionWords, categoryGrowth, artStats, artGrowth, directionGrowth, classes);
         if (memory.pointer(globalSlot) != global || memory.pointer(global + 0x28) != plan
                 || memory.pointer(plan + 0x28) != sheets) {
             throw new IOException("Game data changed while reading the party");
@@ -137,7 +156,8 @@ final class GameProficiency {
     private static List<Member> readMembers(Reader memory, ByteBuffer units, ByteBuffer unions,
             ByteBuffer[] groups, ByteBuffer characters, ByteBuffer words, long strings, int stringCount,
             boolean[] eligible, ByteBuffer usable, ByteBuffer actions, ByteBuffer actionWords,
-            ByteBuffer categoryGrowth, ByteBuffer artStats, ByteBuffer artGrowth, ByteBuffer directionGrowth)
+            ByteBuffer categoryGrowth, ByteBuffer artStats, ByteBuffer artGrowth, ByteBuffer directionGrowth,
+            ClassCatalog classes)
             throws IOException, ReflectiveOperationException {
         List<Member> roster = new ArrayList<>();
         Map<Integer, String> artLabels = new HashMap<>();
@@ -169,7 +189,10 @@ final class GameProficiency {
             }
             int union = units.get(unit + 8);
             boolean active = union >= 0 && union < 8 && unions.get(union * 88) != 0;
-            String awakening = !eligible[id] ? "—" : units.get(unit + AWAKENED_OFFSET) != 0 ? "Yes" : "No";
+            int battlePcId = units.getShort(unit + BATTLE_PC_ID_OFFSET);
+            boolean canAwaken = battlePcId >= 0 && battlePcId < eligible.length && eligible[battlePcId];
+            String awakening = !canAwaken ? "—" : units.get(unit + AWAKENED_OFFSET) != 0 ? "Yes" : "No";
+            ClassInfo job = classes.get(units.getShort(unit + CLASS_ID_OFFSET));
             Set<String> combatArts = new LinkedHashSet<>();
             int usableRow = units.getShort(unit + 498);
             for (int slot = 0; usableRow >= 0 && usableRow < UNIT_LIMIT && slot < USABLE_SKILL_SLOTS; slot++) {
@@ -198,15 +221,71 @@ final class GameProficiency {
                     int storedRank = artStats.get(record + 8);
                     if (storedRank >= 1 && storedRank <= 5 && artXp >= 0) {
                         int threshold = storedRank == 5 ? -1 : artGrowth.getInt(artCurve * 20 + storedRank * 4);
-                        label += "\n" + xpProgress(artXp, threshold) + "  ·  "
+                        label += "\nArt XP " + artXp + (threshold < 0 ? " · Max rank" : " · " + Math.max(0, threshold - artXp) + " to next")
+                                + "\n"
                                 + directionProgress(artStats.getInt(record + 12), directionGrowth);
                     }
                 }
                 combatArts.add(label);
             }
-            roster.add(new Member(id, name, active, levels, categoryXp, awakening, combatArts));
+            roster.add(new Member(id, name, active, levels, categoryXp, awakening, job, combatArts));
         }
         return roster;
+    }
+
+    private static final class ClassCatalog {
+        private static final int CLASS_WIDTH = 72;
+        private static final int IMPRESSION_WIDTH = 132;
+        private static final String[] STAT_LABELS = {"HP", "AP", "AP Charge", "Strength", "Intellect", "Speed"};
+        private final Reader memory;
+        private final long strings;
+        private final int stringCount;
+        private final ByteBuffer classes;
+        private final ByteBuffer classWords;
+        private final ByteBuffer impressions;
+        private final ByteBuffer impressionWords;
+        private final Map<Integer, ClassInfo> cache = new HashMap<>();
+
+        ClassCatalog(Reader memory, ByteBuffer descriptors, long strings, int stringCount)
+                throws IOException, ReflectiveOperationException {
+            this.memory = memory;
+            this.strings = strings;
+            this.stringCount = stringCount;
+            classes = sheet(memory, descriptors, CLASSES, CLASS_WIDTH, 383);
+            classWords = sheet(memory, descriptors, WORD_CLASSES, 20, 382);
+            impressions = sheet(memory, descriptors, IMPRESSIONS, IMPRESSION_WIDTH, 1185);
+            impressionWords = sheet(memory, descriptors, WORD_IMPRESSIONS, 20, 1181);
+        }
+
+        ClassInfo get(int id) throws IOException, ReflectiveOperationException {
+            if (id < 0 || id >= classes.capacity() / CLASS_WIDTH) return null;
+            ClassInfo result = cache.get(id);
+            if (result != null) return result;
+            int row = id * CLASS_WIDTH;
+            String name = readWord(memory, classWords, strings, stringCount, classes.getShort(row));
+            if (name.isEmpty()) name = "Class #" + id;
+            Set<String> bonuses = new LinkedHashSet<>();
+            for (int slot = 0; slot < 4; slot++) {
+                int bonus = classes.getShort(row + 58 + slot * 2);
+                if (bonus <= 0 || bonus >= impressions.capacity() / IMPRESSION_WIDTH) continue;
+                int effect = bonus * IMPRESSION_WIDTH;
+                String title = readWord(memory, impressionWords, strings, stringCount, impressions.getShort(effect));
+                if (!title.isEmpty() && !title.equals("None")) {
+                    bonuses.add(title);
+                    continue;
+                }
+                for (int stat = 0; stat < STAT_LABELS.length; stat++) {
+                    int amount = impressions.get(effect + 4 + stat);
+                    if (amount != 0) bonuses.add(STAT_LABELS[stat] + (amount > 0 ? " +" : " ") + amount + "%");
+                }
+                if (impressions.get(effect + 11) != 0 && impressions.get(effect + 12) != 0) {
+                    bonuses.add("Can switch weapon grip");
+                }
+            }
+            result = new ClassInfo(name, bonuses);
+            cache.put(id, result);
+            return result;
+        }
     }
 
     private static String xpProgress(int xp, int threshold) {
@@ -220,7 +299,8 @@ final class GameProficiency {
         int mighty = thresholds.getInt(40);
         int peerless = thresholds.getInt(44);
         String prefix = "Dir. XP " + (xp > 0 ? "+" : "") + xp;
-        if (xp >= peerless || xp <= swift) return prefix + " · Max";
+        if (xp >= peerless) return prefix + " · Peerless (max)";
+        if (xp <= swift) return prefix + " · Swift (max)";
         if (xp >= mighty) return prefix + " · " + (peerless - xp) + " to Peerless";
         if (xp <= nimble) return prefix + " · " + (xp - swift) + " to Swift";
         return prefix + " · " + (mighty - xp) + " to Mighty / " + (xp - nimble) + " to Nimble";

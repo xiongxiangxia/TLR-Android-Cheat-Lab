@@ -39,6 +39,7 @@ ENGLISH_RESTORED_MENU = '''
     invoke-static {}, Lcom/fiveplay/mod/RMS/internal/ModMenuRMS;->setTlrEnglish()V
 
     new-instance v1, Ljava/util/ArrayList;'''
+CLOSE_BUTTON_CHILD = '    invoke-virtual {v3, v5}, Landroid/widget/LinearLayout;->addView(Landroid/view/View;)V\n\n'
 
 
 def hook_smali(path, external_helper=False):
@@ -60,6 +61,12 @@ def hook_smali(path, external_helper=False):
         source = source.replace(MENU_LAYOUT, LARGE_MENU_LAYOUT)
         source = source.replace(LEGACY_LANGUAGE, LEGACY_LANGUAGE.replace('Russian', 'English'))
         source = source.replace(RESTORED_MENU, ENGLISH_RESTORED_MENU)
+        # Genesis still owns the Hide button and its language callback.
+        genesis_path = path.with_name('GenesisRMS.smali')
+        genesis = genesis_path.read_text(encoding='utf-8')
+        if genesis.count(CLOSE_BUTTON_CHILD) != 1:
+            raise ValueError('Unexpected RMS Close button construction')
+        genesis_path.write_text(genesis.replace(CLOSE_BUTTON_CHILD, ''), encoding='utf-8')
     source = source.replace(ASSIGN, hook)
     if external_helper:
         source += Path(__file__).with_name('preview_bridge.smali').read_text(encoding='utf-8')

@@ -2,13 +2,14 @@
 
 《最后的神迹 Remastered》Android 1.0.3（内部版本 100004）的个人测试项目。测试 APK 和觉醒补丁见 [Releases](../../releases)。
 
-使用原始 OBB 时，请下载 [v0.16 原始 OBB 版](../../releases/tag/v0.16-speed-persistence)。战斗和移动高速档倍率会自动保存，敌人血量在重启时回到 1 倍。
+使用原始 OBB 时，请下载 [v0.17 原始 OBB 版](../../releases/tag/v0.17-proficiency-crafting)。浮窗属性页显示职业及其加成，Mods 页可以开启免素材制作和强化。战斗和移动高速档倍率会自动保存，敌人血量在重启时回到 1 倍。
 
 ## 下载哪个版本
 
 | 版本 | 用途 | `patch2.obb` |
 |---|---|---|
-| [v0.16](../../releases/tag/v0.16-speed-persistence) | 当前测试版 | 原始文件 |
+| [v0.17](../../releases/tag/v0.17-proficiency-crafting) | 修正觉醒显示，加入职业加成和两个素材开关 | 原始文件 |
+| [v0.16](../../releases/tag/v0.16-speed-persistence) | 上一版，供回退 | 原始文件 |
 | [v0.12](../../releases/tag/v0.12-speed-debug) | 手机上验证过的战斗测速版，供回退 | 原始文件 |
 | [v0.8 Patch2](../../releases/tag/v0.8-test) | 觉醒红框对话补丁和配套 APK | 本项目补丁生成的文件 |
 
@@ -34,6 +35,8 @@ Baulson 的 [Master Guardian 存档](../../releases/download/v0.8-test/Baulson-M
 ## 测试顺序
 
 在 `Speed` 页可分别调战斗和移动高速档。滑条以原生高速档为基准，范围为 1 到 5 倍，每次跳 0.5 倍。在战斗外拖动 `Enemy HP` 滑条，从下一场战斗开始生效。默认 1 倍，低于 1 倍按 0.1 间隔，从 1 倍往上按整数间隔。把血量设为 10 倍、两条速度都设为 3 倍，完全退出再打开游戏后，血量应回到 1 倍，两条速度仍为 3 倍。
+
+`Proficiency` 页的 `Art XP` 是武技的等级经验，`Dir. XP` 是变异方向的经验。正值达到 +85 和 +577 分别进入 Mighty 和 Peerless，负值达到 -85 和 -577 分别进入 Nimble 和 Swift。切到 `Mods` 页，可在制作或强化前开启 `Craft Without Materials`，金币、配方解锁和升级所需的原装备仍照原规则处理。单独打开 `Keep Item Art Components` 时，战斗中发动道具技能后保留所用组件，发动时仍需持有足够的组件。
 
 `Encounters` 页默认选中 `None`。选中怪物后，符合条件的野外遇敌使用该怪物的原有编成和数量。选择持续到恢复默认、切回 `None` 或重启游戏。
 
