@@ -66,7 +66,8 @@ def replace_module(library, dex):
     return patched
 
 
-def build(source, destination, menu, helper=None, enemy_hp=False, awakening_delta=None):
+def build(source, destination, menu, helper=None, enemy_hp=False, awakening_delta=None,
+          encounter_selector=False):
     if awakening_delta:
         awakening = json.loads(zlib.decompress(awakening_delta.read_bytes()))
     with ZipFile(source) as original, destination.open('xb') as stream, ZipFile(stream, 'w') as rebuilt:
@@ -81,6 +82,9 @@ def build(source, destination, menu, helper=None, enemy_hp=False, awakening_delt
                 content = replace_module(content, menu.read_bytes())
             if enemy_hp and name == 'lib/arm64-v8a/libUE4.so':
                 from patch_enemy_hp import patch
+                content = patch(content)
+            if encounter_selector and name == 'lib/arm64-v8a/libUE4.so':
+                from patch_encounter import patch
                 content = patch(content)
             if awakening_delta and name == 'AndroidManifest.xml':
                 old, new = awakening['original_sha1'], awakening['modified_sha1']
@@ -112,6 +116,7 @@ if __name__ == '__main__':
         pack.add_argument(key, type=Path)
     pack.add_argument('--helper', type=Path)
     pack.add_argument('--enemy-hp', action='store_true')
+    pack.add_argument('--encounter-selector', action='store_true')
     pack.add_argument('--awakening-delta', type=Path)
     args = parser.parse_args()
     if args.action == 'extract-menu':
@@ -120,4 +125,5 @@ if __name__ == '__main__':
     elif args.action == 'hook-smali':
         hook_smali(args.path, args.external_helper)
     else:
-        build(args.source, args.destination, args.menu, args.helper, args.enemy_hp, args.awakening_delta)
+        build(args.source, args.destination, args.menu, args.helper, args.enemy_hp,
+              args.awakening_delta, args.encounter_selector)

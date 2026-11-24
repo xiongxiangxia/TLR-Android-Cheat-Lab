@@ -119,7 +119,7 @@ final class GameProficiency {
         return roster;
     }
 
-    private static String readName(Reader memory, ByteBuffer characters, ByteBuffer words,
+    static String readName(Reader memory, ByteBuffer characters, ByteBuffer words,
             long strings, int count, int character) throws IOException, ReflectiveOperationException {
         if (character >= characters.capacity() / 128) return "角色 #" + character;
         int word = characters.getShort(character * 128);
@@ -145,7 +145,7 @@ final class GameProficiency {
         return name.isEmpty() ? "角色 #" + character : name;
     }
 
-    private static ByteBuffer sheet(Reader memory, ByteBuffer descriptors, int index, int width, int count)
+    static ByteBuffer sheet(Reader memory, ByteBuffer descriptors, int index, int width, int count)
             throws IOException, ReflectiveOperationException {
         int descriptor = index * 64;
         if (descriptors.getInt(descriptor + 8) != width || descriptors.getInt(descriptor + 12) != count) {
@@ -154,7 +154,7 @@ final class GameProficiency {
         return memory.read(descriptors.getLong(descriptor + 0x30), width * count);
     }
 
-    private static final class Memory implements Reader, AutoCloseable {
+    static final class Memory implements Reader, AutoCloseable {
         final long base;
         private final Method readBytes;
         private final List<long[]> ranges = new ArrayList<>();
@@ -223,6 +223,10 @@ final class GameProficiency {
             byte[] value = (byte[]) readBytes.invoke(null, LIBRARY, offset, size);
             if (value == null || value.length != size) throw new IOException("Could not read game data");
             return ByteBuffer.wrap(value).order(ByteOrder.LITTLE_ENDIAN);
+        }
+
+        long plan() throws IOException, ReflectiveOperationException {
+            return pointer(pointer(base + GLOBAL_STORAGE_OFFSET) + 0x28);
         }
 
         @Override public void close() throws IOException {

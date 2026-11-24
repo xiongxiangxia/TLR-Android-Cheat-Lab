@@ -6,6 +6,7 @@
 
 | 版本 | 用途 | `patch2.obb` |
 |---|---|---|
+| v0.10 | 增加「遇敌」页，从原版怪物名单选择野外战斗编成 | 与 v0.8 相同 |
 | v0.9 | 浮窗通过下拉列表查看实际出战和板凳队员的熟练度 | 与 v0.8 相同 |
 | v0.7 | 先验证浮窗、熟练度滚动页和敌人血量滑条 | 原始文件 |
 | v0.8 | 包含 v0.7 功能，额外把符合前置条件的红框对话等待降为进城一次 | 本项目补丁生成的文件 |
@@ -17,7 +18,7 @@
 1. **先保留可恢复的存档备份。** 手机如果已经安装本项目的测试版，可以覆盖安装。若当前是 5play 原安装包，签名不同，首次切到测试包需要先卸载，优先在测试机操作。安装 APK 后先别启动。
 2. 把原版 `main.100004.…obb` 和 `patch.100004.…obb` 直接放回 `Android/obb/com.square_enix.android_googleplay.thelastremnantremastered/`，文件名保持原样。
 3. **v0.7** 使用原来的 `patch2.com.square_enix.android_googleplay.thelastremnantremastered.obb` 和原来的 `.hash`、`.check`。把三个文件放进 `Android/data/com.square_enix.android_googleplay.thelastremnantremastered/files/`。
-4. **v0.8 和 v0.9** 使用同一组觉醒补丁数据。已有 v0.8 的三件套时，升级到 v0.9 可直接使用。首次安装可从 v0.8 Release 下载 `Apply-Tlr-Awakening.ps1` 和 `tlr-awakening-patch2.delta`，在 Windows PowerShell 运行下方命令。把生成的同名 OBB、`.hash` 和 `.check` 放进第 3 步的 `files` 目录，替换旧文件。
+4. **v0.8 到 v0.10** 使用同一组觉醒补丁数据。已有 v0.8 的三件套时，覆盖安装新 APK 后可直接使用。首次安装可从 v0.8 Release 下载 `Apply-Tlr-Awakening.ps1` 和 `tlr-awakening-patch2.delta`，在 Windows PowerShell 运行下方命令。把生成的同名 OBB、`.hash` 和 `.check` 放进第 3 步的 `files` 目录，替换旧文件。
 5. 文件放好再启动。若要从 v0.8 退回 v0.7，换回原来的 `patch2` 三件套。另两份 OBB 通用。
 
 ```powershell
@@ -32,6 +33,8 @@
 ## 测试顺序
 
 读档后打开浮窗，切到「熟练度」。在 v0.9 下拉列表分别选一名出战角色和一名板凳角色，再滑到最后一组。换队或打完战斗后可点「刷新」。再切到「敌人血量」，选定倍率后点「应用」，看到已应用提示后再进战斗。默认 1 倍，低于 1 倍按 0.1 间隔，从 1 倍往上按整数间隔。战斗中点击应用应提示拒绝，本场锁定值保持不变。
+
+v0.10 的「遇敌」页默认选中「无」。选中白泽后，进入普通野外接触战，原敌群应变为一只白泽。选择持续到切回「无」或重启游戏。Boss 可使用原版敌方编成单独挑战，剧情战斗和多阶段事件脚本走原有流程。
 
 测第 7 项时，请选已经满足前置条件、仍有后续红框对话的队友。完成一段对话后退出到世界地图，再进城一次，查看下一段是否出现。此改动保留招募、任务、主线和阶段条件。
 

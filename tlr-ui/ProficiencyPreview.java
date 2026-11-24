@@ -40,9 +40,11 @@ public final class ProficiencyPreview {
         Button menuTab = button(context, "原菜单");
         Button proficiencyTab = button(context, "熟练度");
         Button hpTab = button(context, "敌人血量");
+        Button encounterTab = button(context, "遇敌");
         tabs.addView(menuTab, new LinearLayout.LayoutParams(0, -2, 1));
         tabs.addView(proficiencyTab, new LinearLayout.LayoutParams(0, -2, 1));
         tabs.addView(hpTab, new LinearLayout.LayoutParams(0, -2, 1));
+        tabs.addView(encounterTab, new LinearLayout.LayoutParams(0, -2, 1));
         menu.addView(tabs, Math.min(1, count), new LinearLayout.LayoutParams(-1, -2));
 
         ProficiencyPage proficiency = new ProficiencyPage(context, rmsLoader);
@@ -52,12 +54,106 @@ public final class ProficiencyPreview {
         View hpPage = buildHpPage(context, rmsLoader);
         hpPage.setVisibility(View.GONE);
         menu.addView(hpPage, new LinearLayout.LayoutParams(-1, -2));
+        EncounterPage encounter = new EncounterPage(context, rmsLoader);
+        encounter.setVisibility(View.GONE);
+        menu.addView(encounter, new LinearLayout.LayoutParams(-1, -2));
         proficiencyTab.setOnClickListener(view -> {
-            showPage(original, visibility, proficiency, hpPage, 1);
+            showPage(original, visibility, proficiency, hpPage, encounter, 1);
             proficiency.refresh();
         });
-        hpTab.setOnClickListener(view -> showPage(original, visibility, proficiency, hpPage, 2));
-        menuTab.setOnClickListener(view -> showPage(original, visibility, proficiency, hpPage, 0));
+        hpTab.setOnClickListener(view -> showPage(original, visibility, proficiency, hpPage, encounter, 2));
+        encounterTab.setOnClickListener(view -> {
+            showPage(original, visibility, proficiency, hpPage, encounter, 3);
+            encounter.load();
+        });
+        menuTab.setOnClickListener(view -> showPage(original, visibility, proficiency, hpPage, encounter, 0));
+    }
+
+    private static final class EncounterPage extends LinearLayout {
+        private final ClassLoader loader;
+        private final Spinner selector;
+        private final TextView status;
+        private boolean loading;
+        private int appliedPosition;
+
+        EncounterPage(Context context, ClassLoader loader) {
+            super(context);
+            this.loader = loader;
+            setOrientation(VERTICAL);
+            setBackgroundColor(Color.rgb(28, 33, 43));
+            int padding = dp(context, 8);
+            setPadding(padding, padding, padding, padding);
+            selector = new Spinner(context, Spinner.MODE_DROPDOWN);
+            selector.setContentDescription("选择遇敌编成");
+            selector.setEnabled(false);
+            addView(selector, new LinearLayout.LayoutParams(-1, -2));
+            status = label(context, "", 13);
+            addView(status);
+            selector.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+                @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                    if (!selector.isEnabled() || position == appliedPosition) return;
+                    EncounterCatalog.Option option = (EncounterCatalog.Option) parent.getItemAtPosition(position);
+                    try {
+                        EncounterCatalog.apply(loader, option);
+                        appliedPosition = position;
+                        showStatus(option);
+                    } catch (IOException | ReflectiveOperationException | RuntimeException | LinkageError failure) {
+                        android.util.Log.w("TLREncounter", "Could not apply encounter selection", failure);
+                        status.setText("设置失败，请重新选择。");
+                        selector.setSelection(appliedPosition);
+                    }
+                }
+                @Override public void onNothingSelected(AdapterView<?> parent) {}
+            });
+        }
+
+        void load() {
+            if (loading || selector.getAdapter() != null) return;
+            loading = true;
+            status.setText("正在读取怪物列表…");
+            new Thread(() -> {
+                try {
+                    List<EncounterCatalog.Option> options = EncounterCatalog.read(loader);
+                    int current = EncounterCatalog.selected(loader);
+                    post(() -> showOptions(options, current));
+                } catch (IOException | ReflectiveOperationException | RuntimeException | LinkageError failure) {
+                    android.util.Log.w("TLREncounter", "Could not read encounter catalog", failure);
+                    post(() -> {
+                        loading = false;
+                        status.setText("暂时无法读取怪物列表。读档后再打开此页。");
+                    });
+                }
+            }, "TLR encounter catalog").start();
+        }
+
+        private void showOptions(List<EncounterCatalog.Option> options, int current) {
+            loading = false;
+            ArrayAdapter<EncounterCatalog.Option> adapter = new ArrayAdapter<EncounterCatalog.Option>(
+                    getContext(), android.R.layout.simple_spinner_item, options) {
+                @Override public View getView(int position, View convertView, android.view.ViewGroup parent) {
+                    TextView text = (TextView) super.getView(position, convertView, parent);
+                    text.setTextColor(Color.WHITE);
+                    return text;
+                }
+            };
+            adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+            selector.setAdapter(adapter);
+            appliedPosition = 0;
+            for (int i = 0; i < options.size(); i++) {
+                if (options.get(i).formation == current) {
+                    appliedPosition = i;
+                    break;
+                }
+            }
+            selector.setSelection(appliedPosition);
+            selector.setEnabled(true);
+            showStatus(options.get(appliedPosition));
+        }
+
+        private void showStatus(EncounterCatalog.Option option) {
+            status.setText(option.formation < 0 ? "野外遇敌使用原编成"
+                    : "已应用 · " + option.name + "（基础编成 " + option.count + " 只）");
+        }
     }
 
     private static final class ProficiencyPage extends LinearLayout {
@@ -165,14 +261,17 @@ public final class ProficiencyPreview {
         }
     }
 
-    private static void showPage(View[] original, int[] visibility, View proficiency, View hp, int page) {
-        boolean originalShown = proficiency.getVisibility() != View.VISIBLE && hp.getVisibility() != View.VISIBLE;
+    private static void showPage(View[] original, int[] visibility, View proficiency, View hp,
+            View encounter, int page) {
+        boolean originalShown = proficiency.getVisibility() != View.VISIBLE
+                && hp.getVisibility() != View.VISIBLE && encounter.getVisibility() != View.VISIBLE;
         for (int i = 1; i < original.length; i++) {
             if (originalShown && page != 0) visibility[i] = original[i].getVisibility();
             if (!originalShown || page != 0) original[i].setVisibility(page == 0 ? visibility[i] : View.GONE);
         }
         proficiency.setVisibility(page == 1 ? View.VISIBLE : View.GONE);
         hp.setVisibility(page == 2 ? View.VISIBLE : View.GONE);
+        encounter.setVisibility(page == 3 ? View.VISIBLE : View.GONE);
     }
 
     private static View buildHpPage(Context context, ClassLoader rmsLoader) {
