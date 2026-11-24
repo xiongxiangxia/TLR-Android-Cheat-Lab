@@ -54,11 +54,13 @@ public final class ProficiencyPreview {
         Button hpTab = button(context, "Enemy HP");
         Button encounterTab = button(context, "Encounters");
         Button speedTab = button(context, "Speed");
+        Button graphicsTab = button(context, "Graphics");
         tabs.addView(menuTab, new LinearLayout.LayoutParams(0, -2, 1));
         tabs.addView(proficiencyTab, new LinearLayout.LayoutParams(0, -2, 1));
         tabs.addView(hpTab, new LinearLayout.LayoutParams(0, -2, 1));
         tabs.addView(encounterTab, new LinearLayout.LayoutParams(0, -2, 1));
         tabs.addView(speedTab, new LinearLayout.LayoutParams(0, -2, 1));
+        tabs.addView(graphicsTab, new LinearLayout.LayoutParams(0, -2, 1));
         menu.addView(tabs, Math.min(1, count), new LinearLayout.LayoutParams(-1, -2));
 
         ProficiencyPage proficiency = new ProficiencyPage(context, rmsLoader);
@@ -75,7 +77,10 @@ public final class ProficiencyPreview {
         View speed = buildSpeedPage(context, settings);
         speed.setVisibility(View.GONE);
         menu.addView(speed, menu.getChildCount() - 1, new LinearLayout.LayoutParams(-1, 0, 1));
-        View[] pages = {proficiency, hpPage, encounterPage, speed};
+        View graphics = buildGraphicsPage(context, settings);
+        graphics.setVisibility(View.GONE);
+        menu.addView(graphics, menu.getChildCount() - 1, new LinearLayout.LayoutParams(-1, 0, 1));
+        View[] pages = {proficiency, hpPage, encounterPage, speed, graphics};
         proficiencyTab.setOnClickListener(view -> {
             showPage(original, visibility, pages, 0);
             proficiency.refresh();
@@ -86,6 +91,7 @@ public final class ProficiencyPreview {
             encounter.load();
         });
         speedTab.setOnClickListener(view -> showPage(original, visibility, pages, 3));
+        graphicsTab.setOnClickListener(view -> showPage(original, visibility, pages, 4));
         menuTab.setOnClickListener(view -> showPage(original, visibility, pages, -1));
     }
 
@@ -97,14 +103,14 @@ public final class ProficiencyPreview {
         panel.setPadding(horizontal, 0, horizontal, dp(context, 4));
         TextView status = help(context, "");
         status.setVisibility(View.GONE);
-        addMaterialToggle(panel, settings, MaterialToggles.CRAFTING, "Craft Without Materials", status);
-        addMaterialToggle(panel, settings, MaterialToggles.ITEM_ARTS, "Keep Item Art Components", status);
+        addSavedToggle(panel, settings, GameToggles.CRAFTING, "Craft Without Materials", status);
+        addSavedToggle(panel, settings, GameToggles.ITEM_ARTS, "Keep Item Art Components", status);
         panel.addView(status);
-        panel.addView(help(context, "Crafting still requires gold and unlocked recipes. Battle Item Arts still require components to use."));
+        panel.addView(help(context, "Crafting still requires gold and unlocked recipes. Battle Item Arts still require components to use. Both switches are saved."));
         return panel;
     }
 
-    private static void addMaterialToggle(LinearLayout panel, OverlaySettings settings, MaterialToggles patch,
+    private static void addSavedToggle(LinearLayout panel, OverlaySettings settings, GameToggles patch,
             String title, TextView status) {
         Switch toggle = new Switch(panel.getContext());
         toggle.setText(title);
@@ -112,22 +118,38 @@ public final class ProficiencyPreview {
         toggle.setTextSize(13);
         panel.addView(toggle, new LinearLayout.LayoutParams(-1, -2));
         try {
-            toggle.setChecked(patch.isEnabled(settings));
+            toggle.setChecked(settings.restoreToggle(patch));
         } catch (IOException | ReflectiveOperationException | RuntimeException | LinkageError failure) {
-            android.util.Log.w("TLRMaterials", "Could not read " + title, failure);
+            status.setText("Could not restore " + title + ".");
+            status.setVisibility(View.VISIBLE);
+            android.util.Log.w("TLRSettings", "Could not restore " + title, failure);
         }
         toggle.setOnClickListener(view -> {
             boolean enabled = toggle.isChecked();
             try {
-                patch.apply(settings, enabled);
+                settings.setToggle(patch, enabled);
                 status.setVisibility(View.GONE);
             } catch (IOException | ReflectiveOperationException | RuntimeException | LinkageError failure) {
                 toggle.setChecked(!enabled);
                 status.setText("Could not change " + title + ".");
                 status.setVisibility(View.VISIBLE);
-                android.util.Log.w("TLRMaterials", "Could not change " + title, failure);
+                android.util.Log.w("TLRSettings", "Could not change " + title, failure);
             }
         });
+    }
+
+    private static View buildGraphicsPage(Context context, OverlaySettings settings) {
+        LinearLayout panel = new LinearLayout(context);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setBackgroundColor(Color.rgb(28, 33, 43));
+        int padding = dp(context, 8);
+        panel.setPadding(padding, padding, padding, padding);
+        TextView status = help(context, "");
+        status.setVisibility(View.GONE);
+        addSavedToggle(panel, settings, GameToggles.FPS_30, "Limit to 30 FPS", status);
+        panel.addView(status);
+        addPageNote(panel, "Limits the engine to 30 FPS. Turning it off restores the game's original frame limit. This setting is saved.");
+        return pageScroll(panel);
     }
 
     private static final class EncounterPage extends LinearLayout {

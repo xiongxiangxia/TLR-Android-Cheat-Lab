@@ -96,6 +96,21 @@ final class OverlaySettings {
         }
     }
 
+    boolean restoreToggle(GameToggles toggle) throws IOException, ReflectiveOperationException {
+        boolean enabled = preferences.getBoolean(toggle.key, false);
+        toggle.apply(this, enabled);
+        return enabled;
+    }
+
+    void setToggle(GameToggles toggle, boolean enabled) throws IOException, ReflectiveOperationException {
+        boolean previous = toggle.isEnabled(this);
+        toggle.apply(this, enabled);
+        if (!preferences.edit().putBoolean(toggle.key, enabled).commit()) {
+            toggle.apply(this, previous);
+            throw new IOException("Could not save " + toggle.key);
+        }
+    }
+
     private void writeVerified(Setting setting, int value) throws IOException, ReflectiveOperationException {
         writeBytes(setting.offset, setting.encode(value));
     }

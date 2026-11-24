@@ -5,19 +5,23 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.Arrays;
 
-enum MaterialToggles {
+enum GameToggles {
     // The smith's two confirmation paths and shared material debit.
-    CRAFTING(new long[]{0x58DB67CL, 0x58FEA38L, 0x55FE5E8L},
+    CRAFTING("craft_without_materials", new long[]{0x58DB67CL, 0x58FEA38L, 0x55FE5E8L},
             new int[]{0x7100073F, 0x7100071F, 0xA9BD57F6},
             new int[]{0x1400002B, 0x1400002B, 0x17FFFEE6}),
     // The battle animation callback's call to Script_ItemDel_ItemSkillUseComponent.
-    ITEM_ARTS(new long[]{0x55D5138L}, new int[]{0x94012A8B}, new int[]{0xD503201F});
+    ITEM_ARTS("keep_item_art_components", new long[]{0x55D5138L}, new int[]{0x94012A8B}, new int[]{0xD503201F}),
+    // Use 30 Hz in the engine's frame limiter before it calculates the sleep duration.
+    FPS_30("fps_cap_30", new long[]{0x542BA00L}, new int[]{0x1E210C02}, new int[]{0x1E27D002});
 
+    final String key;
     private final long[] sites;
     private final byte[][] original;
     private final byte[][] exempt;
 
-    MaterialToggles(long[] sites, int[] original, int[] exempt) {
+    GameToggles(String key, long[] sites, int[] original, int[] exempt) {
+        this.key = key;
         this.sites = sites;
         this.original = instructions(original);
         this.exempt = instructions(exempt);
