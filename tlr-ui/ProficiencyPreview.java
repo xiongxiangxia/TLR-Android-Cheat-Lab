@@ -4,14 +4,19 @@ import android.content.Context;
 import android.graphics.Color;
 import android.view.View;
 import android.widget.Button;
+import android.widget.AdapterView;
+import android.widget.ArrayAdapter;
+import android.widget.Spinner;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
 import java.lang.reflect.Method;
+import java.io.IOException;
 import java.util.Arrays;
+import java.util.List;
 
-/** Layout preview for the RMS menu. It intentionally does not read or write game state. */
+/** Tabs added to the existing RMS menu. */
 public final class ProficiencyPreview {
     private ProficiencyPreview() {}
 
@@ -20,13 +25,6 @@ public final class ProficiencyPreview {
     private static final String UE4 = "libUE4.so";
     private static final int[] HP_VALUES = {
         1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100
-    };
-
-    private static final String[][] GROUPS = {
-        {"法术", "突击", "狙击", "工作", "救助", "战略", "战术"},
-        {"道具技能", "草药", "药水", "膏药", "炸药", "魔片", "陷阱"},
-        {"武器类别", "剑", "刀", "斧", "锤", "枪", "杖"},
-        {"持法", "单手持", "单手武器双手持", "双手武器", "两手两刀", "双手武器双持", "四手四刀"}
     };
 
     public static void attach(LinearLayout menu, ClassLoader rmsLoader) {
@@ -47,37 +45,124 @@ public final class ProficiencyPreview {
         tabs.addView(hpTab, new LinearLayout.LayoutParams(0, -2, 1));
         menu.addView(tabs, Math.min(1, count), new LinearLayout.LayoutParams(-1, -2));
 
-        ScrollView scroll = new ScrollView(context);
-        scroll.setFillViewport(true);
-        scroll.setBackgroundColor(Color.rgb(28, 33, 43));
-        LinearLayout panel = new LinearLayout(context);
-        panel.setOrientation(LinearLayout.VERTICAL);
-        int padding = dp(context, 10);
-        panel.setPadding(padding, padding, padding, padding);
-        scroll.addView(panel, new ScrollView.LayoutParams(-1, -2));
-        menu.addView(scroll, new LinearLayout.LayoutParams(-1,
-                Math.min(dp(context, 280), context.getResources().getDisplayMetrics().heightPixels / 2)));
-        scroll.setVisibility(View.GONE);
-
-        panel.addView(label(context, "界面测试 · 以下为示例数据", 14));
-        Button active = button(context, "示例角色 A（出战）");
-        Button reserve = button(context, "示例角色 B（板凳）");
-        panel.addView(active, new LinearLayout.LayoutParams(-1, -2));
-        panel.addView(reserve, new LinearLayout.LayoutParams(-1, -2));
-
-        LinearLayout details = new LinearLayout(context);
-        details.setOrientation(LinearLayout.VERTICAL);
-        panel.addView(details, new LinearLayout.LayoutParams(-1, -2));
-        render(details, 0);
-        active.setOnClickListener(view -> render(details, 0));
-        reserve.setOnClickListener(view -> render(details, 1));
+        ProficiencyPage proficiency = new ProficiencyPage(context, rmsLoader);
+        proficiency.setVisibility(View.GONE);
+        menu.addView(proficiency, new LinearLayout.LayoutParams(-1, -2));
 
         View hpPage = buildHpPage(context, rmsLoader);
         hpPage.setVisibility(View.GONE);
         menu.addView(hpPage, new LinearLayout.LayoutParams(-1, -2));
-        proficiencyTab.setOnClickListener(view -> showPage(original, visibility, scroll, hpPage, 1));
-        hpTab.setOnClickListener(view -> showPage(original, visibility, scroll, hpPage, 2));
-        menuTab.setOnClickListener(view -> showPage(original, visibility, scroll, hpPage, 0));
+        proficiencyTab.setOnClickListener(view -> {
+            showPage(original, visibility, proficiency, hpPage, 1);
+            proficiency.refresh();
+        });
+        hpTab.setOnClickListener(view -> showPage(original, visibility, proficiency, hpPage, 2));
+        menuTab.setOnClickListener(view -> showPage(original, visibility, proficiency, hpPage, 0));
+    }
+
+    private static final class ProficiencyPage extends LinearLayout {
+        private final ClassLoader loader;
+        private final Spinner selector;
+        private final TextView status;
+        private final Button refresh;
+        private final ScrollView scroll;
+        private final LinearLayout details;
+
+        ProficiencyPage(Context context, ClassLoader loader) {
+            super(context);
+            this.loader = loader;
+            setOrientation(VERTICAL);
+            setBackgroundColor(Color.rgb(28, 33, 43));
+            int padding = dp(context, 8);
+            setPadding(padding, padding, padding, padding);
+
+            LinearLayout controls = new LinearLayout(context);
+            selector = new Spinner(context, Spinner.MODE_DROPDOWN);
+            selector.setContentDescription("选择角色");
+            selector.setEnabled(false);
+            refresh = button(context, "刷新");
+            controls.addView(selector, new LinearLayout.LayoutParams(0, -2, 1));
+            controls.addView(refresh, new LinearLayout.LayoutParams(-2, -2));
+            addView(controls);
+            status = label(context, "", 13);
+            addView(status);
+
+            scroll = new ScrollView(context);
+            details = new LinearLayout(context);
+            details.setOrientation(VERTICAL);
+            scroll.addView(details, new ScrollView.LayoutParams(-1, -2));
+            addView(scroll, new LinearLayout.LayoutParams(-1,
+                    Math.min(dp(context, 250), context.getResources().getDisplayMetrics().heightPixels / 3)));
+            scroll.setVisibility(GONE);
+
+            selector.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+                @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                    render(details, (GameProficiency.Member) parent.getItemAtPosition(position));
+                    scroll.scrollTo(0, 0);
+                }
+                @Override public void onNothingSelected(AdapterView<?> parent) {
+                    details.removeAllViews();
+                }
+            });
+            refresh.setOnClickListener(view -> refresh());
+        }
+
+        void refresh() {
+            if (!refresh.isEnabled()) return;
+            Object selected = selector.getSelectedItem();
+            int previous = selected instanceof GameProficiency.Member
+                    ? ((GameProficiency.Member) selected).id : -1;
+            refresh.setEnabled(false);
+            selector.setEnabled(false);
+            status.setVisibility(VISIBLE);
+            status.setText("正在读取队伍…");
+            scroll.setVisibility(GONE);
+            new Thread(() -> {
+                try {
+                    List<GameProficiency.Member> members = GameProficiency.read(loader);
+                    post(() -> showMembers(members, previous));
+                } catch (IOException | ReflectiveOperationException | RuntimeException | LinkageError failure) {
+                    android.util.Log.w("TLRProficiency", "Could not read party snapshot", failure);
+                    post(() -> {
+                        status.setText("暂时无法读取队伍。进入游戏或读档后点刷新。");
+                        selector.setAdapter(null);
+                        refresh.setEnabled(true);
+                    });
+                }
+            }, "TLR proficiency").start();
+        }
+
+        private void showMembers(List<GameProficiency.Member> members, int previous) {
+            refresh.setEnabled(true);
+            if (members.isEmpty()) {
+                selector.setAdapter(null);
+                status.setText("当前没有可显示的队员。");
+                return;
+            }
+            ArrayAdapter<GameProficiency.Member> options = new ArrayAdapter<GameProficiency.Member>(
+                    getContext(), android.R.layout.simple_spinner_item, members) {
+                @Override public View getView(int position, View convertView, android.view.ViewGroup parent) {
+                    TextView text = (TextView) super.getView(position, convertView, parent);
+                    text.setTextColor(Color.WHITE);
+                    return text;
+                }
+            };
+            options.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+            selector.setAdapter(options);
+            int index = 0;
+            for (int i = 0; i < members.size(); i++) {
+                if (members.get(i).id == previous) {
+                    index = i;
+                    break;
+                }
+            }
+            selector.setSelection(index);
+            selector.setEnabled(true);
+            status.setVisibility(GONE);
+            scroll.setVisibility(VISIBLE);
+            render(details, members.get(index));
+            scroll.scrollTo(0, 0);
+        }
     }
 
     private static void showPage(View[] original, int[] visibility, View proficiency, View hp, int page) {
@@ -153,16 +238,18 @@ public final class ProficiencyPreview {
         return tenths < 10 ? "0." + tenths : String.valueOf(tenths / 10);
     }
 
-    private static void render(LinearLayout details, int role) {
+    private static void render(LinearLayout details, GameProficiency.Member member) {
         details.removeAllViews();
+        if (member == null) return;
         Context context = details.getContext();
-        details.addView(label(context, role == 0 ? "当前查看：示例角色 A" : "当前查看：示例角色 B", 14));
-        for (String[] group : GROUPS) {
+        for (int index = 0; index < GameProficiency.LABELS.length; index++) {
+            String[] group = GameProficiency.LABELS[index];
             TextView heading = label(context, group[0], 16);
-            heading.setPadding(0, dp(context, 8), 0, dp(context, 4));
+            heading.setPadding(0, dp(context, 8), 0, 0);
             details.addView(heading);
             for (int i = 1; i < group.length; i++) {
-                details.addView(label(context, group[i] + "   Lv. " + ((i + role * 2) % 6 + 1), 14));
+                int level = member.levels[index][i - 1];
+                details.addView(label(context, group[i] + "   " + (level >= 0 ? "Lv. " + level : "—"), 14));
             }
         }
     }
