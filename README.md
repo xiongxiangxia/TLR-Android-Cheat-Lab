@@ -2,27 +2,25 @@
 
 《最后的神迹 Remastered》Android 1.0.3（内部版本 100004）的个人测试项目。测试 APK 和觉醒补丁见 [Releases](../../releases)。
 
-首次测试建议从 [启动修复版](../../releases/tag/v0.10-startup-fix) 下载 v0.10 原始 OBB 版。它包含熟练度、敌人血量和遇敌页，使用现有的原始资源备份。早期测试 APK 沿用了 5play 原包的签名文件名和哈希，可能在启动阶段卡住或退出。修复版按实际打包内容生成校验值，并在签名后重新核对。
+使用原始 OBB 时，请下载 [v0.15 原始 OBB 版](../../releases/tag/v0.15-saved-settings)。两个高速档倍率和敌人血量会自动保存，三个设置页都有恢复默认按钮。
 
 ## 下载哪个版本
 
 | 版本 | 用途 | `patch2.obb` |
 |---|---|---|
-| v0.10 原始 OBB 版 | 增加「遇敌」页，从原版怪物名单选择野外战斗编成 | 原始文件 |
-| v0.10 觉醒版 | 同样有「遇敌」页，并包含 v0.8 的红框对话改动 | 与 v0.8 相同 |
-| v0.9 | 浮窗通过下拉列表查看实际出战和板凳队员的熟练度 | 与 v0.8 相同 |
-| v0.7 | 先验证浮窗、熟练度滚动页和敌人血量滑条 | 原始文件 |
-| v0.8 | 包含 v0.7 功能，额外把符合前置条件的红框对话等待降为进城一次 | 本项目补丁生成的文件 |
-
-这几个版本均含战斗高速档 4 倍、原冲刺系数再乘 3、战斗材料掉落、自动 QTE 和同伴装备入口。v0.7 和 v0.8 的熟练度页使用示例。v0.9 从运行中的游戏读取队员、法术、道具技能、武器类别和持法等级。固定血量版 v0.4 仅作为历史测试留档。
+| [v0.15](../../releases/tag/v0.15-saved-settings) | 当前测试版 | 原始文件 |
+| [v0.14](../../releases/tag/v0.14-speed-settings) | 上一版速度滑条，供回退 | 原始文件 |
+| [v0.12](../../releases/tag/v0.12-speed-debug) | 手机上的战斗测速基线 | 原始文件 |
+| [v0.11](../../releases/tag/v0.11-menu-fix) | 浮窗和启动修复基线 | 原始文件 |
+| [v0.8](../../releases/tag/v0.8-test) | 觉醒红框对话补丁和配套文件 | 本项目补丁生成的文件 |
 
 ## 安装
 
 1. **先保留可恢复的存档备份。** 手机如果已经安装本项目的测试版，可以覆盖安装。若当前是 5play 原安装包，签名不同，首次切到测试包需要先卸载，优先在测试机操作。安装 APK 后先别启动。
 2. 把原版 `main.100004.…obb` 和 `patch.100004.…obb` 直接放回 `Android/obb/com.square_enix.android_googleplay.thelastremnantremastered/`，文件名保持原样。
-3. **v0.7 或 v0.10 原始 OBB 版**使用原来的 `patch2.com.square_enix.android_googleplay.thelastremnantremastered.obb` 和原来的 `.hash`、`.check`。把三个文件放进 `Android/data/com.square_enix.android_googleplay.thelastremnantremastered/files/`。
-4. **v0.8、v0.9 和 v0.10 觉醒版**使用同一组觉醒补丁数据。已有 v0.8 的三件套时，覆盖安装新 APK 后可直接使用。首次安装可从 v0.8 Release 下载 `Apply-Tlr-Awakening.ps1` 和 `tlr-awakening-patch2.delta`，在 Windows PowerShell 运行下方命令。把生成的同名 OBB、`.hash` 和 `.check` 放进第 3 步的 `files` 目录，替换旧文件。
-5. 文件放好再启动。若要从 v0.8 退回 v0.7，换回原来的 `patch2` 三件套。另两份 OBB 通用。
+3. **原始 OBB 版**使用原来的 `patch2.com.square_enix.android_googleplay.thelastremnantremastered.obb` 和原来的 `.hash`、`.check`。把三个文件放进 `Android/data/com.square_enix.android_googleplay.thelastremnantremastered/files/`。现有同签名测试包若已用这组文件正常运行，覆盖安装即可。
+4. **v0.8 觉醒版**使用补丁重建的三件套。首次安装可从 v0.8 Release 下载 `Apply-Tlr-Awakening.ps1` 和 `tlr-awakening-patch2.delta`，在 Windows PowerShell 运行下方命令。把生成的同名 OBB、`.hash` 和 `.check` 放进第 3 步的 `files` 目录，替换旧文件。
+5. 文件放好再启动。从觉醒版切回原始 OBB 版时，换回原来的 `patch2` 三件套。
 
 ```powershell
 .\Apply-Tlr-Awakening.ps1 `
@@ -35,9 +33,9 @@
 
 ## 测试顺序
 
-读档后打开浮窗，切到「熟练度」。在 v0.9 下拉列表分别选一名出战角色和一名板凳角色，再滑到最后一组。换队或打完战斗后可点「刷新」。再切到「敌人血量」，选定倍率后点「应用」，看到已应用提示后再进战斗。默认 1 倍，低于 1 倍按 0.1 间隔，从 1 倍往上按整数间隔。战斗中点击应用应提示拒绝，本场锁定值保持不变。
+在 v0.15 的 `Speed` 页可分别调战斗和移动高速档。滑条以原生高速档为基准，范围为 1 到 5 倍，每次跳 0.5 倍。在战斗外拖动 `Enemy HP` 滑条会保存倍率，从下一场战斗开始生效。默认 1 倍，低于 1 倍按 0.1 间隔，从 1 倍往上按整数间隔。
 
-v0.10 的「遇敌」页默认选中「无」。选中白泽后，进入普通野外接触战，原敌群应变为一只白泽。选择持续到切回「无」或重启游戏。Boss 可使用原版敌方编成单独挑战，剧情战斗和多阶段事件脚本走原有流程。
+`Encounters` 页默认选中 `None`。选中怪物后，符合条件的野外遇敌使用该怪物的原有编成和数量。选择持续到恢复默认、切回 `None` 或重启游戏。
 
 测第 7 项时，请选已经满足前置条件、仍有后续红框对话的队友。完成一段对话后退出到世界地图，再进城一次，查看下一段是否出现。此改动保留招募、任务、主线和阶段条件。
 
