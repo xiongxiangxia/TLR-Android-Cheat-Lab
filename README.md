@@ -9,10 +9,10 @@
 | 版本 | 用途 | `patch2.obb` |
 |---|---|---|
 | [v0.16](../../releases/tag/v0.16-speed-persistence) | 当前测试版 | 原始文件 |
-| [v0.14](../../releases/tag/v0.14-speed-settings) | 速度滑条旧版，供回退 | 原始文件 |
-| [v0.12](../../releases/tag/v0.12-speed-debug) | 手机上的战斗测速基线 | 原始文件 |
-| [v0.11](../../releases/tag/v0.11-menu-fix) | 浮窗和启动修复基线 | 原始文件 |
-| [v0.8](../../releases/tag/v0.8-test) | 觉醒红框对话补丁和配套文件 | 本项目补丁生成的文件 |
+| [v0.12](../../releases/tag/v0.12-speed-debug) | 手机上验证过的战斗测速版，供回退 | 原始文件 |
+| [v0.8 Patch2](../../releases/tag/v0.8-test) | 觉醒红框对话补丁和配套 APK | 本项目补丁生成的文件 |
+
+Baulson 的 [Master Guardian 存档](../../releases/download/v0.8-test/Baulson-Master-Guardian-savegame01.sav) 保留了原始 Master Scout 的阶级。
 
 ## 安装
 
