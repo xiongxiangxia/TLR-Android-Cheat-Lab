@@ -44,6 +44,7 @@ public final class ProficiencyPreview {
         OverlaySettings settings = new OverlaySettings(
                 context.getSharedPreferences("tlr_overlay_settings", Context.MODE_PRIVATE), rmsLoader);
         insertMaterialControls(menu, settings, rmsLoader);
+        styleCheatSwitches(menu);
         int count = menu.getChildCount();
         View[] original = new View[count];
         int[] visibility = new int[count];
@@ -53,14 +54,12 @@ public final class ProficiencyPreview {
         tabs.setOrientation(LinearLayout.HORIZONTAL);
         Button menuTab = button(context, "Cheats");
         Button proficiencyTab = button(context, "Stats");
-        Button hpTab = button(context, "Enemy HP");
-        Button encounterTab = button(context, "Encounters");
+        Button enemyTab = button(context, "Enemy");
         Button speedTab = button(context, "Speed");
         Button graphicsTab = button(context, "Graphics");
         tabs.addView(menuTab, new LinearLayout.LayoutParams(0, -2, 1));
         tabs.addView(proficiencyTab, new LinearLayout.LayoutParams(0, -2, 1));
-        tabs.addView(hpTab, new LinearLayout.LayoutParams(0, -2, 1));
-        tabs.addView(encounterTab, new LinearLayout.LayoutParams(0, -2, 1));
+        tabs.addView(enemyTab, new LinearLayout.LayoutParams(0, -2, 1));
         tabs.addView(speedTab, new LinearLayout.LayoutParams(0, -2, 1));
         tabs.addView(graphicsTab, new LinearLayout.LayoutParams(0, -2, 1));
         menu.addView(tabs, Math.min(1, count), new LinearLayout.LayoutParams(-1, -2));
@@ -69,32 +68,96 @@ public final class ProficiencyPreview {
         proficiency.setVisibility(View.GONE);
         menu.addView(proficiency, menu.getChildCount() - 1, new LinearLayout.LayoutParams(-1, 0, 1));
 
-        View hpPage = pageScroll(buildHpPage(context, settings));
-        hpPage.setVisibility(View.GONE);
-        menu.addView(hpPage, menu.getChildCount() - 1, new LinearLayout.LayoutParams(-1, 0, 1));
         EncounterPage encounter = new EncounterPage(context, settings);
-        View encounterPage = encounter;
-        encounterPage.setVisibility(View.GONE);
-        menu.addView(encounterPage, menu.getChildCount() - 1, new LinearLayout.LayoutParams(-1, 0, 1));
+        LinearLayout enemy = new LinearLayout(context);
+        enemy.setOrientation(LinearLayout.VERTICAL);
+        enemy.addView(buildHpPage(context, settings), new LinearLayout.LayoutParams(-1, -2));
+        enemy.addView(encounter, new LinearLayout.LayoutParams(-1, 0, 1));
+        enemy.setVisibility(View.GONE);
+        menu.addView(enemy, menu.getChildCount() - 1, new LinearLayout.LayoutParams(-1, 0, 1));
         View speed = buildSpeedPage(context, settings);
         speed.setVisibility(View.GONE);
         menu.addView(speed, menu.getChildCount() - 1, new LinearLayout.LayoutParams(-1, 0, 1));
         View graphics = buildGraphicsPage(context, settings);
         graphics.setVisibility(View.GONE);
         menu.addView(graphics, menu.getChildCount() - 1, new LinearLayout.LayoutParams(-1, 0, 1));
-        View[] pages = {proficiency, hpPage, encounterPage, speed, graphics};
+        View[] pages = {proficiency, enemy, speed, graphics};
+        LinearLayout footer = (LinearLayout) original[original.length - 1];
+        Button reset = button(context, "Restore Defaults");
+        footer.addView(reset, 0);
+        View[] current = {null};
+        reset.setOnClickListener(view -> {
+            if (current[0] == null) {
+                resetCheats(menu, rmsLoader);
+            } else {
+                resetPage(current[0]);
+            }
+        });
         proficiencyTab.setOnClickListener(view -> {
+            current[0] = proficiency;
+            reset.setEnabled(false);
             showPage(original, visibility, pages, 0);
             proficiency.refresh();
         });
-        hpTab.setOnClickListener(view -> showPage(original, visibility, pages, 1));
-        encounterTab.setOnClickListener(view -> {
-            showPage(original, visibility, pages, 2);
+        enemyTab.setOnClickListener(view -> {
+            current[0] = enemy;
+            reset.setEnabled(true);
+            showPage(original, visibility, pages, 1);
             encounter.load();
         });
-        speedTab.setOnClickListener(view -> showPage(original, visibility, pages, 3));
-        graphicsTab.setOnClickListener(view -> showPage(original, visibility, pages, 4));
-        menuTab.setOnClickListener(view -> showPage(original, visibility, pages, -1));
+        speedTab.setOnClickListener(view -> {
+            current[0] = speed;
+            reset.setEnabled(true);
+            showPage(original, visibility, pages, 2);
+        });
+        graphicsTab.setOnClickListener(view -> {
+            current[0] = graphics;
+            reset.setEnabled(true);
+            showPage(original, visibility, pages, 3);
+        });
+        menuTab.setOnClickListener(view -> {
+            current[0] = null;
+            reset.setEnabled(true);
+            showPage(original, visibility, pages, -1);
+        });
+    }
+
+    private static void resetPage(View view) {
+        if (view instanceof Button && "tlr-reset".equals(view.getTag())) {
+            view.performClick();
+        } else if (view instanceof Switch && "tlr-graphics".equals(view.getTag())) {
+            Switch toggle = (Switch) view;
+            if (toggle.isChecked()) toggle.performClick();
+        } else if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) resetPage(group.getChildAt(i));
+        }
+    }
+
+    private static void resetCheats(View menu, ClassLoader loader) {
+        resetCheatSwitches(menu);
+    }
+
+    private static void resetCheatSwitches(View view) {
+        if (view instanceof Switch && !"tlr-graphics".equals(view.getTag())) {
+            Switch toggle = (Switch) view;
+            if (toggle.isShown() && toggle.isChecked()) toggle.performClick();
+        } else if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) resetCheatSwitches(group.getChildAt(i));
+        }
+    }
+
+    private static void styleCheatSwitches(View view) {
+        if (view instanceof Switch) {
+            Switch toggle = (Switch) view;
+            toggle.setTextColor(Color.WHITE);
+            toggle.setTextSize(13);
+            toggle.setTypeface(null, Typeface.NORMAL);
+        } else if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) styleCheatSwitches(group.getChildAt(i));
+        }
     }
 
     private static void insertMaterialControls(LinearLayout menu, OverlaySettings settings, ClassLoader loader) {
@@ -138,6 +201,7 @@ public final class ProficiencyPreview {
             String title, TextView status) {
         Switch toggle = new Switch(panel.getContext());
         toggle.setText(title);
+        if (patch == GameToggles.FPS_30) toggle.setTag("tlr-graphics");
         toggle.setTextColor(Color.WHITE);
         toggle.setTextSize(13);
         panel.addView(toggle, new LinearLayout.LayoutParams(-1, -2));
@@ -219,6 +283,8 @@ public final class ProficiencyPreview {
                 if (row instanceof EncounterCatalog.Option) applyOption((EncounterCatalog.Option) row);
             });
             reset = button(context, "Restore Defaults");
+            reset.setTag("tlr-reset");
+            reset.setVisibility(GONE);
             reset.setEnabled(false);
             reset.setOnClickListener(view -> applyOption(EncounterCatalog.NONE));
             addView(reset);
@@ -446,6 +512,8 @@ public final class ProficiencyPreview {
         SpeedSlider battle = new SpeedSlider(panel, settings, Setting.BATTLE_TURBO, "Battle Turbo");
         SpeedSlider field = new SpeedSlider(panel, settings, Setting.FIELD_DASH, "Field Dash");
         Button reset = button(context, "Restore Defaults");
+        reset.setTag("tlr-reset");
+        reset.setVisibility(View.GONE);
         panel.addView(reset);
         TextView speedStatus = label(context, "", 12);
         panel.addView(speedStatus);
@@ -528,6 +596,8 @@ public final class ProficiencyPreview {
         slider.setProgress(Arrays.binarySearch(HP_VALUES, current));
         slider.setContentDescription("Enemy HP multiplier");
         Button reset = button(context, "Restore Defaults");
+        reset.setTag("tlr-reset");
+        reset.setVisibility(View.GONE);
 
         IntConsumer applyHp = next -> {
             try {
