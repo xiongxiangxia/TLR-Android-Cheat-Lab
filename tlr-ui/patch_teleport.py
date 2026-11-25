@@ -125,13 +125,22 @@ FLOW = f'''
 '''
 
 TICK = 0x7DFF600
+MAP_POLL = 0x7DFF6E0
 COMMIT = 0x7DFF850
+COMMAND = 0x7DFF900
+SLOT_TICK = 0x7DFF980
+MOVEMENT = 0x7DFFD00
 TICK_HOOK = 0x574CC3C
 COMMIT_HOOK = 0x574D47C
+MOVEMENT_HOOK = 0x57FB104
+MAP_POLL_HOOK = 0x574DFE0
+MAP_INPUT_HOOK = 0x579E2CC
+MAP_INPUT = 0x7DFFD80
+MAP_READY = 0x7DFFF20
 
 
 def patch(data):
-    if any(data[ARRIVAL:COMMIT + 0x80]):
+    if any(data[ARRIVAL:MAP_INPUT + 0x80]) or any(data[MAP_READY:0x7E00000]):
         raise ValueError('Teleport reservation overlaps native code')
     phoff, = struct.unpack_from('<Q', data, 32)
     phsize, phnum = struct.unpack_from('<HH', data, 54)
@@ -140,7 +149,7 @@ def patch(data):
         if entry[:4] == (1, 6, 0x7E0F000, 0x7E0F000):
             if entry[6] != 0xA74258 or entry[3] + entry[6] != MAILBOX - 8:
                 raise ValueError('Unexpected game memory layout')
-            struct.pack_into('<Q', data, pos + 40, entry[6] + 0x100)
+            struct.pack_into('<Q', data, pos + 40, entry[6] + 0x200)
             break
     else:
         raise ValueError('Missing writable game segment')
@@ -159,30 +168,112 @@ def patch(data):
 
     put(ARRIVAL, DISPATCH, GUARD)
     put(DISPATCH, TICK, FLOW)
-    put(TICK, COMMIT, f'''
+    put(TICK, MAP_POLL, f'''
         stp x20, x30, [sp, #-16]!
         adrp x20, {MAILBOX & ~0xfff:#x}
         add x20, x20, #{MAILBOX & 0xfff:#x}
+        ldr w9, [x19, #0x298]
+        cmp w9, #2
+        b.eq read_movement
+        str wzr, [x20, #0x118]
+        str xzr, [x20, #0x120]
+        read_movement:
+        ldr w8, [x20, #0x100]
+        str wzr, [x20, #0x100]
+        cbz w8, publish_state
+        ldr w9, [x19, #0x1cc]
+        ldr w10, [x19, #0x24c]
+        orr w9, w9, w10
+        ldr w10, [x19, #0x298]
+        orr w9, w9, w10
+        ldr w10, [x19, #0x2f0]
+        orr w9, w9, w10
+        ldrh w10, [x19, #0xb88]
+        orr w9, w9, w10
+        ldrb w10, [x19, #0xb4a]
+        orr w9, w9, w10
+        adrp x10, #0x857d000
+        ldr w10, [x10, #0xbe4]
+        orr w9, w9, w10
+        cbnz w9, blocked
+        adrp x10, #0x853a000
+        ldr x10, [x10, #0x480]
+        cbz x10, blocked
+        ldr x10, [x10]
+        cbz x10, blocked
+        ldr x10, [x10, #0x48]
+        cbz x10, publish_state
+        ldr w9, [x10, #0x23c]
+        cmn w9, #2
+        b.ne publish_state
+        blocked:
+        mov w8, wzr
+        publish_state:
+        str w8, [x20, #0x104]
+        ldr w9, [x20, #0x108]
+        add w9, w9, #1
+        str w9, [x20, #0x108]
+        ldr w12, {COMMAND:#x}
+        bl {SLOT_TICK:#x}
+        add x20, x20, #0x80
+        ldr w12, {COMMAND + 4:#x}
+        bl {SLOT_TICK:#x}
+        ldr w8, [x19, #0x24c]
+        ldp x20, x30, [sp], #16
+        ret
+    ''')
+    put(SLOT_TICK, MOVEMENT, f'''
+        stp x20, x30, [sp, #-16]!
         ldr w8, [x20, #56]
-        cbz w8, tick_flow
+        cmp w8, w12
+        b.eq tick_flow
+        and w8, w12, #3
         cmp w8, #1
         b.eq capture
         cmp w8, #2
         b.eq begin_return
         stp wzr, wzr, [x20, #48]
-        stp wzr, wzr, [x20, #56]
+        str w12, [x20, #56]
+        str wzr, [x20, #60]
         stp wzr, wzr, [x20, #64]
         b finish
 
         begin_return:
-        str wzr, [x20, #56]
         ldr w8, [x20, #68]
-        cbz w8, finish
+        cbz w8, reject_return
+        # The native map poll owns this request while a picker is open.
+        ldr w8, [x19, #0x298]
+        cmp w8, #2
+        b.eq finish
+        adrp x8, {MAILBOX & ~0xfff:#x}
+        add x8, x8, #{MAILBOX & 0xfff:#x}
+        ldr w9, [x8, #0x104]
+        cbz w9, reject_return
+        eor x9, x20, #0x80
+        # The two slots are 0x60 and 0xe0 within this aligned block.
+        ldr w9, [x9, #52]
+        sub w9, w9, #1
+        cmp w9, #1
+        b.ls reject_return
+        ldr w8, [x19, #0x1cc]
+        ldr w9, [x19, #0x24c]
+        orr w8, w8, w9
+        ldr w9, [x19, #0x298]
+        orr w8, w8, w9
+        ldr w9, [x19, #0x2f0]
+        orr w8, w8, w9
+        cbnz w8, reject_return
         mov w8, #1
         stp w8, w8, [x20, #48]
         str wzr, [x20, #64]
         str w8, [x20, #60]
+        str w12, [x20, #56]
         b tick_flow
+        reject_return:
+        mov w8, #4
+        str w8, [x20, #52]
+        str w12, [x20, #56]
+        b finish
 
         capture:
         stp wzr, wzr, [x20, #48]
@@ -216,8 +307,10 @@ def patch(data):
         ldr w11, [x8, #0x198]
         stp w9, w10, [x20, #24]
         str w11, [x20, #32]
+        stp x12, xzr, [sp, #-16]!
         add x0, x8, #0x180
         bl 0x378e9bc
+        ldp x12, xzr, [sp], #16
         stp s0, s1, [x20, #36]
         str s2, [x20, #44]
         mov w8, #1
@@ -228,16 +321,30 @@ def patch(data):
         mov w8, #6
         capture_end:
         str w8, [x20, #60]
-        str wzr, [x20, #56]
+        str w12, [x20, #56]
         b finish
 
         tick_flow:
+        ldr w8, [x20, #52]
+        sub w9, w8, #1
+        cmp w9, #1
+        b.hi finish
+        adrp x8, {MAILBOX & ~0xfff:#x}
+        add x8, x8, #{MAILBOX & 0xfff:#x}
+        ldr w8, [x8, #0x104]
+        cbnz w8, dispatch
+        ldr w8, [x20, #52]
+        cmp w8, #1
+        b.ne finish
+        mov w8, #4
+        str w8, [x20, #52]
+        b finish
+        dispatch:
         mov x0, x19
         mov x1, x20
         ldr w2, [x20, #64]
         bl {DISPATCH:#x}
         finish:
-        ldr w8, [x19, #0x24c]
         ldp x20, x30, [sp], #16
         ret
     ''')
@@ -248,14 +355,171 @@ def patch(data):
         add x8, x8, #{MAILBOX & 0xfff:#x}
         ldr w9, [x8, #52]
         cmp w9, #2
-        b.ne done
+        b.ne second
         mov w9, #1
         str w9, [x8, #64]
+        second:
+        ldr w9, [x8, #0xb4]
+        cmp w9, #2
+        b.ne done
+        mov w9, #1
+        str w9, [x8, #0xc0]
         done:
         ldr x30, [sp], #16
         ret
     ''')
+    put(MOVEMENT, MOVEMENT + 0x80, f'''
+        adrp x8, {MAILBOX & ~0xfff:#x}
+        add x8, x8, #{MAILBOX & 0xfff:#x}
+        mov w9, #1
+        str w9, [x8, #0x100]
+        mov x0, x19
+        ret
+    ''')
+    # Game-thread pulse after the world/city picker passes its own input checks.
+    put(MAP_INPUT, MAP_INPUT + 0x80, f'''
+        adrp x8, {MAILBOX & ~0xfff:#x}
+        add x8, x8, #{MAILBOX & 0xfff:#x}
+        ldr w9, [x8, #0x108]
+        str w9, [x8, #0x128]
+        str x19, [x8, #0x120]
+        ldrb w8, [x19, #0x9d]
+        ret
+    ''')
+    # Called with the field, active picker and shared state in x19/x21/x22.
+    put(MAP_READY, 0x7E00000, f'''
+        cbz x21, blocked
+        ldr x8, [x22, #0x120]
+        cmp x8, x21
+        b.ne blocked
+        ldr w8, [x22, #0x108]
+        ldr w9, [x22, #0x128]
+        sub w8, w8, w9
+        cmp w8, #1
+        b.hi blocked
+        ldrb w8, [x21, #0x120]
+        cmp w8, #6
+        b.ne blocked
+        ldrb w8, [x21, #0x7c]
+        ldrh w9, [x21, #0x9e]
+        orr w8, w8, w9
+        ldr w9, [x19, #0x1cc]
+        orr w8, w8, w9
+        ldr w9, [x19, #0x24c]
+        orr w8, w8, w9
+        ldr w9, [x19, #0x2f0]
+        orr w8, w8, w9
+        ldrh w9, [x19, #0xb88]
+        orr w8, w8, w9
+        adrp x9, #0x857d000
+        ldr w9, [x9, #0xbe4]
+        orr w8, w8, w9
+        cbnz w8, blocked
+        ldr x8, [x19, #0xb08]
+        cbz x8, blocked
+        ldr x8, [x8, #0x508]
+        cbz x8, blocked
+        adrp x9, #0x853a000
+        ldr x9, [x9, #0x480]
+        cbz x9, blocked
+        ldr x9, [x9]
+        cbz x9, blocked
+        ldr x9, [x9, #0x48]
+        cbz x9, ready
+        ldr w9, [x9, #0x23c]
+        cmn w9, #2
+        b.eq blocked
+        ready:
+        mov w0, #1
+        ret
+        blocked:
+        mov w0, wzr
+        ret
+    ''')
+    # Preserve a real menu selection. For a passive poll, supply a normal
+    # FMapResultData, including an owned FString for the original caller.
+    put(MAP_POLL, COMMIT, f'''
+        stp x20, x21, [sp, #-48]!
+        stp x22, x23, [sp, #16]
+        stp x24, x30, [sp, #32]
+        mov x20, x8
+        ldp x21, x9, [x0, #0x30]
+        cmp x21, #0
+        csel x21, x21, x9, ne
+        bl 0x57a6024
+        adrp x22, {MAILBOX & ~0xfff:#x}
+        add x22, x22, #{MAILBOX & 0xfff:#x}
+        mov w0, wzr
+        ldrb w8, [x20]
+        cbnz w8, publish
+        bl {MAP_READY:#x}
+        publish:
+        str w0, [x22, #0x118]
+        mov x23, x22
+        ldr w24, {COMMAND:#x}
+        bl command
+        add x23, x22, #0x80
+        ldr w24, {COMMAND + 4:#x}
+        bl command
+        ldp x24, x30, [sp, #32]
+        ldp x22, x23, [sp, #16]
+        ldp x20, x21, [sp], #48
+        ret
+
+        command:
+        ldr w8, [x23, #56]
+        cmp w8, w24
+        b.eq done
+        and w8, w24, #3
+        cmp w8, #2
+        b.ne done
+        ldr w8, [x23, #68]
+        cbz w8, reject
+        ldr w8, [x22, #0x118]
+        cbz w8, reject
+        ldr w8, [x23, #52]
+        cmp w8, #2
+        b.eq done
+        eor x8, x23, #0x80
+        ldr w8, [x8, #52]
+        sub w8, w8, #1
+        cmp w8, #1
+        b.ls reject
+        str x30, [sp, #-16]!
+        mov w0, #18
+        mov w1, wzr
+        bl 0x36c8958
+        ldr x30, [sp], #16
+        cbz x0, reject
+        ldr q0, [x23]
+        str q0, [x0]
+        strh wzr, [x0, #16]
+        str x0, [x20, #8]
+        mov w8, #9
+        stp w8, w8, [x20, #16]
+        mov w8, #-1
+        mov w9, #1
+        stp w8, w9, [x20, #40]
+        mov w8, #2
+        str w8, [x20, #48]
+        strb w9, [x20]
+        stp w9, w8, [x23, #48]
+        str wzr, [x23, #64]
+        str w24, [x23, #56]
+        str wzr, [x22, #0x118]
+        ret
+        reject:
+        mov w8, #4
+        str w8, [x23, #52]
+        str w24, [x23, #56]
+        done:
+        ret
+    ''')
     redirect(TICK_HOOK, '684e42b9', TICK)
     redirect(COMMIT_HOOK, '707c0094', COMMIT)
+    # PlayerMove reaches this instruction after both native movement checks pass.
+    redirect(MOVEMENT_HOOK, 'e00313aa', MOVEMENT)
+    redirect(MAP_INPUT_HOOK, '68764239', MAP_INPUT)
+    redirect(MAP_POLL_HOOK, '11600194', MAP_POLL)
     return data
 

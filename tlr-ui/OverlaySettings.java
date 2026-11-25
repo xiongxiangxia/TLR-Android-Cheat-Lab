@@ -15,8 +15,9 @@ final class OverlaySettings {
     private static final String UE4 = "libUE4.so";
 
     enum Setting {
-        BATTLE_TURBO("battle_turbo", 0x7DFEF70L, 2),
-        FIELD_DASH("field_dash", 0x7DFEF74L, 2),
+        BATTLE_TURBO("battle_turbo_tenths", 0x7DFEF70L, 10),
+        FIELD_DASH("field_dash_tenths", 0x7DFEF74L, 10),
+        GAME_SPEED("game_speed_tenths", 0x7DFFF00L, 10),
         ENEMY_HP(null, 0x7DFEF80L, 10),
         ENEMY_ATTACK(null, 0x7DFF000L, 10),
         FPS_LIMIT("fps_limit", 0x7DFF200L, 0),
@@ -35,15 +36,17 @@ final class OverlaySettings {
         boolean accepts(int value) {
             if (this == ENEMY_HP) return value >= 1 && value <= 100;
             if (this == ENEMY_ATTACK) return value >= 1 && value <= 50;
-            if (this == FPS_LIMIT) return value == 0 || value == 30 || value == 45 || value == 60 || value == 90 || value == 120;
-            if (this == RENDER_SCALE) return value == 0 || value == 50 || value == 75 || value == 100;
-            return value >= 2 && value <= 10;
+            if (this == FPS_LIMIT) return value == 0 || (value >= 30 && value <= 120 && value % 5 == 0);
+            if (this == RENDER_SCALE) return value == 0 || (value >= 30 && value <= 100 && value % 5 == 0);
+            return value >= 10 && value <= 50;
         }
 
         byte[] encode(int value) {
             ByteBuffer bytes = ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN);
             if (key == null) bytes.putInt(value);
             else if (this == RENDER_SCALE) bytes.putFloat(value / 100f);
+            else if (this == GAME_SPEED) bytes.putFloat(value / 10f);
+            else if (this == BATTLE_TURBO || this == FIELD_DASH) bytes.putFloat(value / 5f);
             else bytes.putFloat(value);
             return bytes.array();
         }
@@ -63,6 +66,11 @@ final class OverlaySettings {
                 // Read pending enemy values again if the menu reattaches in the same process.
                 if (setting == Setting.FPS_LIMIT && preferences.getBoolean("fps_cap_30", false)) value = 30;
                 if (setting == Setting.RENDER_SCALE && preferences.getBoolean("render_scale_75", false)) value = 75;
+                if (setting == Setting.BATTLE_TURBO || setting == Setting.FIELD_DASH || setting == Setting.GAME_SPEED) {
+                    String previousKey = setting.key.substring(0, setting.key.length() - "_tenths".length());
+                    int previous = preferences.getInt(previousKey, 2);
+                    if (previous >= 2 && previous <= 10) value = previous * 5;
+                }
                 int selected = setting.key == null
                         ? ByteBuffer.wrap(readBytes(setting.offset)).order(ByteOrder.LITTLE_ENDIAN).getInt()
                         : preferences.getInt(setting.key, value);
@@ -77,7 +85,7 @@ final class OverlaySettings {
     boolean restoreSpeeds() {
         boolean restored = true;
         for (Setting setting : Setting.values()) {
-            if (setting != Setting.BATTLE_TURBO && setting != Setting.FIELD_DASH) continue;
+            if (setting != Setting.BATTLE_TURBO && setting != Setting.FIELD_DASH && setting != Setting.GAME_SPEED) continue;
             try {
                 writeVerified(setting, current(setting));
             } catch (IOException | ReflectiveOperationException | RuntimeException | LinkageError failure) {

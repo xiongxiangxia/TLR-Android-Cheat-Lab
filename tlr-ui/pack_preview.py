@@ -30,8 +30,8 @@ LARGE_MENU_LAYOUT = ASSIGN + '''
     div-int/lit8 v10, v10, 0x19
 
     iget v11, v0, Landroid/util/DisplayMetrics;->heightPixels:I
-    mul-int/lit8 v11, v11, 0x16
-    div-int/lit8 v11, v11, 0x19'''
+    mul-int/lit8 v11, v11, 0x31
+    div-int/lit8 v11, v11, 0x32'''
 LEGACY_LANGUAGE = 'sget-object v6, Lcom/fiveplay/mod/RMS/internal/ModMenuRMS$Language;->Russian:'
 RESTORED_MENU = '\n    :cond_b9\n    new-instance v1, Ljava/util/ArrayList;'
 ENGLISH_RESTORED_MENU = '''
@@ -165,6 +165,10 @@ def build(source, destination, menu, helper=None, enemy_hp=False, awakening_delt
                     content = patch_graphics(content)
                     from patch_teleport import patch as patch_teleport
                     content = patch_teleport(content)
+                    from patch_title_reset import patch as patch_title_reset
+                    content = patch_title_reset(content)
+                    from patch_game_speed import patch as patch_game_speed
+                    content = patch_game_speed(content)
             if awakening_delta and name == 'AndroidManifest.xml':
                 old, new = awakening['original_sha1'], awakening['modified_sha1']
                 for codec in ('ascii', 'utf-16-le'):
