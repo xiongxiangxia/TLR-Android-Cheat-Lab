@@ -23,7 +23,6 @@ import android.widget.Switch;
 import android.widget.TextView;
 import java.io.IOException;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.IntConsumer;
@@ -37,8 +36,6 @@ public final class ProficiencyPreview {
     private static final int HELP_TEXT = Color.rgb(169, 169, 169);
     private static final int ACCENT_TEXT = Color.rgb(148, 211, 246);
     private static final int CARD_BACKGROUND = Color.rgb(38, 46, 60);
-    private static final int[] HP_VALUES = new int[100];
-    static { for (int i = 0; i < HP_VALUES.length; i++) HP_VALUES[i] = i + 1; }
 
     public static void attach(LinearLayout menu, ClassLoader rmsLoader) {
         Context context = menu.getContext();
@@ -250,7 +247,7 @@ public final class ProficiencyPreview {
         private final OverlaySettings settings;
         private final ListView suggestions;
         private final TextView status;
-        private final LinearLayout hp;
+        private final LinearLayout multipliers;
         private List<EncounterCatalog.Option> catalog;
         private boolean selectionLoaded;
         private EncounterCatalog.Option applied = EncounterCatalog.NONE;
@@ -267,8 +264,13 @@ public final class ProficiencyPreview {
             suggestions.setContentDescription("Enemy HP and encounter replacement");
             LinearLayout header = new LinearLayout(context);
             header.setOrientation(VERTICAL);
-            hp = buildHpPage(context, settings);
-            header.addView(hp);
+            multipliers = new LinearLayout(context);
+            multipliers.setOrientation(VERTICAL);
+            multipliers.setPadding(padding, padding, padding, padding);
+            addEnemySlider(multipliers, settings, Setting.ENEMY_HP, "Enemy HP", 100);
+            addEnemySlider(multipliers, settings, Setting.ENEMY_ATTACK, "Enemy Attack Damage", 50);
+            multipliers.addView(help(context, "Takes effect from the next battle. Resets to 1.0x on restart."));
+            header.addView(multipliers);
             header.addView(heading(context, "Encounter Replacement"));
             LinearLayout tabs = new LinearLayout(context);
             String[] labels = {"Regular Monsters", "Rare Monsters", "Bosses"};
@@ -296,7 +298,7 @@ public final class ProficiencyPreview {
         }
 
         void restoreDefaults() {
-            resetPage(hp);
+            resetPage(multipliers);
             applyOption(EncounterCatalog.NONE);
         }
 
@@ -625,56 +627,50 @@ public final class ProficiencyPreview {
         return String.format(Locale.US, "%s   %.1fx   (%dx original normal speed)", name, speed / 2.0, speed);
     }
 
-    private static LinearLayout buildHpPage(Context context, OverlaySettings settings) {
-        LinearLayout panel = new LinearLayout(context);
-        panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setBackgroundColor(Color.rgb(28, 33, 43));
-        int padding = dp(context, 10);
-        panel.setPadding(padding, padding, padding, padding);
-
-        int current = settings.current(Setting.ENEMY_HP);
-        TextView multiplier = heading(context, "Enemy HP   " + scale(current) + "x");
+    private static void addEnemySlider(LinearLayout panel, OverlaySettings settings, Setting setting,
+            String title, int maxTenths) {
+        Context context = panel.getContext();
+        int current = settings.current(setting);
+        TextView multiplier = heading(context, title + "   " + scale(current) + "x");
         TextView status = help(context, "");
         status.setVisibility(View.GONE);
         SeekBar slider = new SeekBar(context);
-        slider.setMax(HP_VALUES.length - 1);
-        slider.setProgress(Arrays.binarySearch(HP_VALUES, current));
-        slider.setContentDescription("Enemy HP multiplier");
+        slider.setMax(maxTenths - 1);
+        slider.setProgress(current - 1);
+        slider.setContentDescription(title + " multiplier");
         Button reset = button(context, "Restore Defaults");
         reset.setTag("tlr-reset");
         reset.setVisibility(View.GONE);
 
-        IntConsumer applyHp = next -> {
+        IntConsumer apply = next -> {
             try {
                 if (settings.isInBattle()) {
-                    status.setText("Return to the field to change enemy HP.");
+                    status.setText("Return to the field to change the multiplier.");
                     status.setVisibility(View.VISIBLE);
                 } else {
-                    settings.apply(Setting.ENEMY_HP, next);
+                    settings.apply(setting, next);
                     status.setVisibility(View.GONE);
                 }
             } catch (IOException | ReflectiveOperationException | RuntimeException | LinkageError failure) {
                 status.setText("Could not change the multiplier.");
                 status.setVisibility(View.VISIBLE);
             }
-            int active = settings.current(Setting.ENEMY_HP);
-            slider.setProgress(Arrays.binarySearch(HP_VALUES, active));
-            multiplier.setText("Enemy HP   " + scale(active) + "x");
+            int active = settings.current(setting);
+            slider.setProgress(active - 1);
+            multiplier.setText(title + "   " + scale(active) + "x");
         };
         slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
-                if (fromUser) applyHp.accept(HP_VALUES[progress]);
+                if (fromUser) apply.accept(progress + 1);
             }
             @Override public void onStartTrackingTouch(SeekBar bar) {}
             @Override public void onStopTrackingTouch(SeekBar bar) {}
         });
-        reset.setOnClickListener(view -> applyHp.accept(Setting.ENEMY_HP.defaultValue));
+        reset.setOnClickListener(view -> apply.accept(setting.defaultValue));
         panel.addView(multiplier);
         panel.addView(slider, new LinearLayout.LayoutParams(-1, -2));
         panel.addView(reset);
         panel.addView(status);
-        panel.addView(help(context, "Takes effect from the next battle. Resets to 1.0x on restart."));
-        return panel;
     }
 
     private static String scale(int tenths) {

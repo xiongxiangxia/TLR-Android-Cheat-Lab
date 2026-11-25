@@ -9,7 +9,7 @@ import java.nio.ByteOrder;
 import java.util.Arrays;
 import java.util.EnumMap;
 
-/** Persists speeds and keeps the enemy HP multiplier in game memory for this run. */
+/** Persists speeds and keeps the enemy multipliers in game memory for this run. */
 final class OverlaySettings {
     static final long IN_BATTLE = 0x857DBE4L;
     private static final String UE4 = "libUE4.so";
@@ -17,7 +17,8 @@ final class OverlaySettings {
     enum Setting {
         BATTLE_TURBO("battle_turbo", 0x7DFEF70L, 2),
         FIELD_DASH("field_dash", 0x7DFEF74L, 2),
-        ENEMY_HP(null, 0x7DFEF80L, 10);
+        ENEMY_HP(null, 0x7DFEF80L, 10),
+        ENEMY_ATTACK(null, 0x7DFF000L, 10);
 
         final String key;
         final long offset;
@@ -31,12 +32,13 @@ final class OverlaySettings {
 
         boolean accepts(int value) {
             if (this == ENEMY_HP) return value >= 1 && value <= 100;
+            if (this == ENEMY_ATTACK) return value >= 1 && value <= 50;
             return value >= 2 && value <= 10;
         }
 
         byte[] encode(int value) {
             ByteBuffer bytes = ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN);
-            if (this == ENEMY_HP) bytes.putInt(value);
+            if (key == null) bytes.putInt(value);
             else bytes.putFloat(value);
             return bytes.array();
         }
@@ -53,8 +55,8 @@ final class OverlaySettings {
         for (Setting setting : Setting.values()) {
             int value = setting.defaultValue;
             try {
-                // Reading the pending HP value also handles reattaching the menu in the same process.
-                int selected = setting == Setting.ENEMY_HP
+                // Read pending enemy values again if the menu reattaches in the same process.
+                int selected = setting.key == null
                         ? ByteBuffer.wrap(readBytes(setting.offset)).order(ByteOrder.LITTLE_ENDIAN).getInt()
                         : preferences.getInt(setting.key, value);
                 if (setting.accepts(selected)) value = selected;
@@ -68,7 +70,7 @@ final class OverlaySettings {
     boolean restoreSpeeds() {
         boolean restored = true;
         for (Setting setting : Setting.values()) {
-            if (setting == Setting.ENEMY_HP) continue;
+            if (setting.key == null) continue;
             try {
                 writeVerified(setting, current(setting));
             } catch (IOException | ReflectiveOperationException | RuntimeException | LinkageError failure) {

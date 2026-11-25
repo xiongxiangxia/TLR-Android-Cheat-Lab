@@ -158,6 +158,9 @@ def build(source, destination, menu, helper=None, enemy_hp=False, awakening_delt
                 content = patch(content)
                 from patch_speed_settings import patch as patch_speed
                 content = patch_speed(content)
+                if enemy_hp:
+                    from patch_enemy_attack import patch as patch_attack
+                    content = patch_attack(content)
             if awakening_delta and name == 'AndroidManifest.xml':
                 old, new = awakening['original_sha1'], awakening['modified_sha1']
                 for codec in ('ascii', 'utf-16-le'):
