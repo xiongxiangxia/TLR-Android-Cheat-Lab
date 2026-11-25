@@ -30,7 +30,7 @@ final class OverlaySettings {
         }
 
         boolean accepts(int value) {
-            if (this == ENEMY_HP) return value >= 1 && value <= 100 && (value <= 10 || value % 10 == 0);
+            if (this == ENEMY_HP) return value >= 1 && value <= 100;
             return value >= 2 && value <= 10;
         }
 

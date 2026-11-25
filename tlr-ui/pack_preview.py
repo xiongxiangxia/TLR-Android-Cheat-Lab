@@ -172,6 +172,8 @@ def build(source, destination, menu, helper=None, enemy_hp=False, awakening_delt
             if 'classes2.dex' in original.namelist():
                 raise ValueError('APK already contains classes2.dex')
             rebuilt.writestr('classes2.dex', helper.read_bytes(), compress_type=8)
+            rebuilt.writestr('assets/tlr_encounters.tsv',
+                             Path(__file__).with_name('encounters.tsv').read_bytes(), compress_type=8)
 
 
 if __name__ == '__main__':

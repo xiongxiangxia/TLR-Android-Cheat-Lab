@@ -5,6 +5,9 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.SpannableString;
+import android.text.TextUtils;
+import android.text.style.ForegroundColorSpan;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
@@ -12,6 +15,7 @@ import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.Spinner;
 import android.widget.LinearLayout;
+import android.widget.ListView;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.Switch;
@@ -32,16 +36,14 @@ public final class ProficiencyPreview {
     private static final int HELP_TEXT = Color.rgb(169, 169, 169);
     private static final int ACCENT_TEXT = Color.rgb(148, 211, 246);
     private static final int CARD_BACKGROUND = Color.rgb(38, 46, 60);
-    private static final int[] HP_VALUES = {
-        1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100
-    };
+    private static final int[] HP_VALUES = new int[100];
+    static { for (int i = 0; i < HP_VALUES.length; i++) HP_VALUES[i] = i + 1; }
 
     public static void attach(LinearLayout menu, ClassLoader rmsLoader) {
         Context context = menu.getContext();
         OverlaySettings settings = new OverlaySettings(
                 context.getSharedPreferences("tlr_overlay_settings", Context.MODE_PRIVATE), rmsLoader);
-        menu.addView(buildMaterialControls(context, settings), menu.getChildCount() - 1,
-                new LinearLayout.LayoutParams(-1, -2));
+        insertMaterialControls(menu, settings, rmsLoader);
         int count = menu.getChildCount();
         View[] original = new View[count];
         int[] visibility = new int[count];
@@ -49,8 +51,8 @@ public final class ProficiencyPreview {
 
         LinearLayout tabs = new LinearLayout(context);
         tabs.setOrientation(LinearLayout.HORIZONTAL);
-        Button menuTab = button(context, "Mods");
-        Button proficiencyTab = button(context, "Proficiency");
+        Button menuTab = button(context, "Cheats");
+        Button proficiencyTab = button(context, "Stats");
         Button hpTab = button(context, "Enemy HP");
         Button encounterTab = button(context, "Encounters");
         Button speedTab = button(context, "Speed");
@@ -70,8 +72,8 @@ public final class ProficiencyPreview {
         View hpPage = pageScroll(buildHpPage(context, settings));
         hpPage.setVisibility(View.GONE);
         menu.addView(hpPage, menu.getChildCount() - 1, new LinearLayout.LayoutParams(-1, 0, 1));
-        EncounterPage encounter = new EncounterPage(context, rmsLoader);
-        View encounterPage = pageScroll(encounter);
+        EncounterPage encounter = new EncounterPage(context, settings);
+        View encounterPage = encounter;
         encounterPage.setVisibility(View.GONE);
         menu.addView(encounterPage, menu.getChildCount() - 1, new LinearLayout.LayoutParams(-1, 0, 1));
         View speed = buildSpeedPage(context, settings);
@@ -95,18 +97,40 @@ public final class ProficiencyPreview {
         menuTab.setOnClickListener(view -> showPage(original, visibility, pages, -1));
     }
 
+    private static void insertMaterialControls(LinearLayout menu, OverlaySettings settings, ClassLoader loader) {
+        View controls = buildMaterialControls(menu.getContext(), settings);
+        try {
+            Class<?> genesis = Class.forName("com.fiveplay.mod.RMS.internal.GenesisRMS", false, loader);
+            List<?> rows = (List<?>) genesis.getField("objectItemModMenu").get(null);
+            for (Object item : rows) {
+                Object[] row = (Object[]) item;
+                if (!Integer.valueOf(1).equals(row[1]) || !(row[2] instanceof View)) continue;
+                View highDamage = (View) row[2];
+                if (highDamage instanceof Switch && highDamage.getParent() instanceof LinearLayout) {
+                    highDamage = (View) highDamage.getParent();
+                }
+                if (highDamage.getParent() instanceof LinearLayout) {
+                    LinearLayout list = (LinearLayout) highDamage.getParent();
+                    list.addView(controls, list.indexOfChild(highDamage) + 1, new LinearLayout.LayoutParams(-1, -2));
+                    return;
+                }
+            }
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
+            android.util.Log.w("TLRSettings", "Could not locate the original mod list", failure);
+        }
+        menu.addView(controls, menu.getChildCount() - 1, new LinearLayout.LayoutParams(-1, -2));
+    }
+
     private static View buildMaterialControls(Context context, OverlaySettings settings) {
         LinearLayout panel = new LinearLayout(context);
         panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setBackgroundColor(CARD_BACKGROUND);
         int horizontal = dp(context, 8);
-        panel.setPadding(horizontal, 0, horizontal, dp(context, 4));
+        panel.setPadding(horizontal, 0, horizontal, 0);
         TextView status = help(context, "");
         status.setVisibility(View.GONE);
         addSavedToggle(panel, settings, GameToggles.CRAFTING, "Craft Without Materials", status);
         addSavedToggle(panel, settings, GameToggles.ITEM_ARTS, "Keep Item Art Components", status);
         panel.addView(status);
-        panel.addView(help(context, "Crafting still requires gold and unlocked recipes. Battle Item Arts still require components to use. Both switches are saved."));
         return panel;
     }
 
@@ -148,131 +172,132 @@ public final class ProficiencyPreview {
         status.setVisibility(View.GONE);
         addSavedToggle(panel, settings, GameToggles.FPS_30, "Limit to 30 FPS", status);
         panel.addView(status);
-        addPageNote(panel, "Limits the engine to 30 FPS. Turning it off restores the game's original frame limit. This setting is saved.");
+        addPageNote(panel, "Caps the engine at 30 FPS. This setting is saved.");
         return pageScroll(panel);
     }
 
     private static final class EncounterPage extends LinearLayout {
-        private final ClassLoader loader;
-        private final Spinner category;
-        private final Spinner selector;
+        private static final int[] NAME_COLORS = {
+            Color.rgb(234, 211, 133), Color.rgb(157, 212, 161), Color.rgb(229, 151, 151)
+        };
+        private final OverlaySettings settings;
+        private final ListView suggestions;
         private final TextView status;
         private final Button reset;
-        private boolean loading;
         private List<EncounterCatalog.Option> catalog;
-        private EncounterCatalog.Option applied;
+        private EncounterCatalog.Option applied = EncounterCatalog.NONE;
+        private int category = EncounterCatalog.REGULAR;
 
-        EncounterPage(Context context, ClassLoader loader) {
+        EncounterPage(Context context, OverlaySettings settings) {
             super(context);
-            this.loader = loader;
+            this.settings = settings;
             setOrientation(VERTICAL);
             setBackgroundColor(Color.rgb(28, 33, 43));
             int padding = dp(context, 8);
-            setPadding(padding, padding, padding, padding);
-            category = new Spinner(context, Spinner.MODE_DROPDOWN);
-            category.setContentDescription("Encounter category");
-            category.setAdapter(spinnerOptions(context, Arrays.asList("Regular Monsters", "Rare Monsters", "Bosses")));
-            category.setEnabled(false);
-            addView(category, new LinearLayout.LayoutParams(-1, -2));
-            category.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-                @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
-                    if (category.isEnabled()) showCategory();
-                }
-                @Override public void onNothingSelected(AdapterView<?> parent) {}
-            });
-            selector = new Spinner(context, Spinner.MODE_DROPDOWN);
-            selector.setContentDescription("Select encounter");
-            selector.setEnabled(false);
-            addView(selector, new LinearLayout.LayoutParams(-1, -2));
+            setPadding(padding, dp(context, 2), padding, padding);
+            LinearLayout tabs = new LinearLayout(context);
+            String[] labels = {"Regular Monsters", "Rare Monsters", "Bosses"};
+            for (int i = 0; i < labels.length; i++) {
+                int selected = i;
+                Button button = button(context, labels[i]);
+                button.setTextColor(Color.WHITE);
+                button.setBackgroundColor(CARD_BACKGROUND);
+                tabs.addView(button, new LinearLayout.LayoutParams(0, -2, 1));
+                button.setOnClickListener(view -> {
+                    category = selected;
+                    showCategory();
+                });
+            }
+            addView(tabs);
             status = label(context, "", 12);
             addView(status);
+            suggestions = new ListView(context);
+            suggestions.setContentDescription("Select encounter");
+            addView(suggestions, new LinearLayout.LayoutParams(-1, 0, 1));
+            suggestions.setOnItemClickListener((parent, view, position, id) -> {
+                Object row = parent.getItemAtPosition(position);
+                if (row instanceof EncounterCatalog.Option) applyOption((EncounterCatalog.Option) row);
+            });
             reset = button(context, "Restore Defaults");
             reset.setEnabled(false);
+            reset.setOnClickListener(view -> applyOption(EncounterCatalog.NONE));
             addView(reset);
-            reset.setOnClickListener(view -> {
-                if (applyOption(catalog.get(0))) {
-                    category.setSelection(EncounterCatalog.REGULAR);
-                    showCategory();
-                }
-            });
-            selector.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-                @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
-                    if (!selector.isEnabled()) return;
-                    EncounterCatalog.Option option = (EncounterCatalog.Option) parent.getItemAtPosition(position);
-                    if (option == applied) return;
-                    if (!applyOption(option)) showCategory();
-                }
-                @Override public void onNothingSelected(AdapterView<?> parent) {}
-            });
-            addPageNote(this, "Field encounters use the selected monster's original formation and enemy count. Select None to turn it off.");
+            addView(help(context, "Select a monster to replace eligible field encounters. Select None to turn it off."));
         }
 
-        private boolean applyOption(EncounterCatalog.Option option) {
+        private static int color(EncounterCatalog.Option option) {
+            return option.formation < 0 ? Color.WHITE : NAME_COLORS[option.category];
+        }
+
+        private void applyOption(EncounterCatalog.Option option) {
             try {
-                EncounterCatalog.apply(loader, option);
+                if (option.formation >= 0 && settings.isInBattle()) {
+                    status.setTextColor(MUTED_TEXT);
+                    status.setText("Return to the field to change the encounter.");
+                    return;
+                }
+                EncounterCatalog.apply(settings, option);
                 applied = option;
-                showStatus(option);
-                return true;
+                showStatus();
             } catch (IOException | ReflectiveOperationException | RuntimeException | LinkageError failure) {
                 android.util.Log.w("TLREncounter", "Could not apply encounter selection", failure);
+                status.setTextColor(MUTED_TEXT);
                 status.setText("Could not change the encounter.");
-                return false;
             }
         }
 
         void load() {
-            if (loading || selector.getAdapter() != null) return;
-            loading = true;
-            status.setText("Loading encounters…");
-            new Thread(() -> {
-                try {
-                    List<EncounterCatalog.Option> options = EncounterCatalog.read(loader);
-                    int current = EncounterCatalog.selected(loader);
-                    post(() -> showOptions(options, current));
-                } catch (IOException | ReflectiveOperationException | RuntimeException | LinkageError failure) {
-                    android.util.Log.w("TLREncounter", "Could not read encounter catalog", failure);
-                    post(() -> {
-                        loading = false;
-                        status.setText("Load a save, then reopen this tab.");
-                    });
+            if (catalog != null) return;
+            try {
+                List<EncounterCatalog.Option> options = EncounterCatalog.read(getContext());
+                int current = EncounterCatalog.selected(settings);
+                for (EncounterCatalog.Option option : options) {
+                    if (option.formation == current) {
+                        applied = option;
+                        category = option.category;
+                        break;
+                    }
                 }
-            }, "TLR encounter catalog").start();
-        }
-
-        private void showOptions(List<EncounterCatalog.Option> options, int current) {
-            loading = false;
-            catalog = options;
-            applied = options.get(0);
-            for (EncounterCatalog.Option option : options) {
-                if (option.formation == current) {
-                    applied = option;
-                    break;
-                }
+                catalog = options;
+                showCategory();
+                reset.setEnabled(true);
+                showStatus();
+            } catch (IOException | ReflectiveOperationException | RuntimeException | LinkageError failure) {
+                android.util.Log.w("TLREncounter", "Could not open encounters", failure);
+                status.setText("Could not load encounters. Reopen this tab to retry.");
             }
-            category.setSelection(applied.category);
-            category.setEnabled(true);
-            showCategory();
-            reset.setEnabled(true);
-            showStatus(applied);
         }
 
         private void showCategory() {
-            int selectedCategory = category.getSelectedItemPosition();
+            if (catalog == null) return;
             List<EncounterCatalog.Option> options = new ArrayList<>();
-            options.add(catalog.get(0));
-            if (applied.formation >= 0 && applied.category != selectedCategory) options.add(applied);
+            options.add(EncounterCatalog.NONE);
             for (EncounterCatalog.Option option : catalog) {
-                if (option.formation >= 0 && option.category == selectedCategory) options.add(option);
+                if (option.formation >= 0 && option.category == category) options.add(option);
             }
-            selector.setEnabled(false);
-            selector.setAdapter(spinnerOptions(getContext(), options));
-            selector.setSelection(options.indexOf(applied));
-            selector.setEnabled(true);
+            suggestions.setAdapter(new ArrayAdapter<EncounterCatalog.Option>(
+                    getContext(), android.R.layout.simple_list_item_1, options) {
+                @Override public View getView(int position, View convertView, ViewGroup parent) {
+                    TextView name = (TextView) super.getView(position, convertView, parent);
+                    EncounterCatalog.Option option = getItem(position);
+                    name.setTextColor(color(option));
+                    name.setTextSize(14);
+                    return name;
+                }
+            });
         }
 
-        private void showStatus(EncounterCatalog.Option option) {
-            status.setText(option.formation < 0 ? "Default field encounters"
-                    : "Applied: " + option.name + " (base formation: " + option.count + " enemies)");
+        private void showStatus() {
+            status.setTextColor(Color.WHITE);
+            if (applied.formation < 0) {
+                status.setText("Default field encounters");
+                return;
+            }
+            String prefix = "Applied: ";
+            SpannableString line = new SpannableString(prefix + applied.name
+                    + " (base formation: " + applied.count + " enemies)");
+            line.setSpan(new ForegroundColorSpan(color(applied)), prefix.length(), prefix.length() + applied.name.length(), 0);
+            status.setText(line);
         }
     }
 
@@ -294,23 +319,22 @@ public final class ProficiencyPreview {
             setOrientation(VERTICAL);
             setBackgroundColor(Color.rgb(28, 33, 43));
             int padding = dp(context, 8);
-            setPadding(padding, padding, padding, padding);
+            setPadding(padding, dp(context, 2), padding, padding);
 
             LinearLayout controls = new LinearLayout(context);
             selector = new Spinner(context, Spinner.MODE_DROPDOWN);
             selector.setContentDescription("Select party member");
             selector.setEnabled(false);
             refresh = button(context, "Refresh");
-            controls.addView(selector, new LinearLayout.LayoutParams(0, -2, 1));
+            controls.addView(selector, new LinearLayout.LayoutParams(dp(context, 145), -2));
+            awakening = label(context, "", 12);
+            awakening.setTextColor(ACCENT_TEXT);
+            controls.addView(awakening, new LinearLayout.LayoutParams(0, -2, 1));
             controls.addView(refresh, new LinearLayout.LayoutParams(-2, -2));
             addView(controls);
             status = label(context, "", 12);
             addView(status);
-            awakening = label(context, "", 12);
-            awakening.setTextColor(ACCENT_TEXT);
-            awakening.setPadding(dp(context, 4), 0, 0, dp(context, 6));
             awakening.setVisibility(GONE);
-            addView(awakening);
 
             body = new LinearLayout(context);
             body.setOrientation(HORIZONTAL);
@@ -327,7 +351,6 @@ public final class ProficiencyPreview {
             body.addView(combatScroll, new LinearLayout.LayoutParams(0, -1, 1));
             addView(body, new LinearLayout.LayoutParams(-1, 0, 1));
             body.setVisibility(GONE);
-            addView(help(context, "Art XP raises an art's rank. Positive Direction XP leads to Mighty and Peerless. Negative Direction XP leads to Nimble and Swift. Awakened: — means the character cannot awaken."));
 
             selector.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
                 @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
@@ -391,7 +414,11 @@ public final class ProficiencyPreview {
         }
 
         private void showMember(GameProficiency.Member member) {
-            awakening.setText("Awakened: " + member.awakening);
+            String summary = "Awakened: " + member.awakening + "   ·   Class: " + (member.job == null ? "—" : member.job.name);
+            if (member.job != null && !member.job.bonuses.isEmpty()) {
+                summary += "   ·   " + TextUtils.join("  ·  ", member.job.bonuses);
+            }
+            awakening.setText(summary);
             awakening.setVisibility(VISIBLE);
             render(details, combatArts, member);
             scroll.scrollTo(0, 0);
@@ -534,7 +561,7 @@ public final class ProficiencyPreview {
     }
 
     private static String scale(int tenths) {
-        return tenths < 10 ? "0." + tenths : String.valueOf(tenths / 10);
+        return String.format(Locale.US, "%.1f", tenths / 10.0);
     }
 
     private static void render(LinearLayout details, LinearLayout combatArts, GameProficiency.Member member) {
@@ -546,12 +573,6 @@ public final class ProficiencyPreview {
             column.setOrientation(LinearLayout.VERTICAL);
             column.setPadding(0, 0, dp(context, 6), 0);
             details.addView(column, new LinearLayout.LayoutParams(0, -2, 1));
-        }
-        LinearLayout job = addCard(columns[0]);
-        job.addView(heading(context, "Class"));
-        job.addView(label(context, member.job == null ? "—" : member.job.name, 13));
-        if (member.job != null) {
-            for (String bonus : member.job.bonuses) job.addView(secondary(context, bonus));
         }
         for (int index = 0; index < GameProficiency.LABELS.length; index++) {
             String[] group = GameProficiency.LABELS[index];

@@ -278,9 +278,6 @@ final class GameProficiency {
                     int amount = impressions.get(effect + 4 + stat);
                     if (amount != 0) bonuses.add(STAT_LABELS[stat] + (amount > 0 ? " +" : " ") + amount + "%");
                 }
-                if (impressions.get(effect + 11) != 0 && impressions.get(effect + 12) != 0) {
-                    bonuses.add("Can switch weapon grip");
-                }
             }
             result = new ClassInfo(name, bonuses);
             cache.put(id, result);
