@@ -18,7 +18,9 @@ final class OverlaySettings {
         BATTLE_TURBO("battle_turbo", 0x7DFEF70L, 2),
         FIELD_DASH("field_dash", 0x7DFEF74L, 2),
         ENEMY_HP(null, 0x7DFEF80L, 10),
-        ENEMY_ATTACK(null, 0x7DFF000L, 10);
+        ENEMY_ATTACK(null, 0x7DFF000L, 10),
+        FPS_LIMIT("fps_limit", 0x7DFF200L, 0),
+        RENDER_SCALE("render_scale", 0x7DFF204L, 0);
 
         final String key;
         final long offset;
@@ -33,12 +35,15 @@ final class OverlaySettings {
         boolean accepts(int value) {
             if (this == ENEMY_HP) return value >= 1 && value <= 100;
             if (this == ENEMY_ATTACK) return value >= 1 && value <= 50;
+            if (this == FPS_LIMIT) return value == 0 || value == 30 || value == 45 || value == 60 || value == 90 || value == 120;
+            if (this == RENDER_SCALE) return value == 0 || value == 50 || value == 75 || value == 100;
             return value >= 2 && value <= 10;
         }
 
         byte[] encode(int value) {
             ByteBuffer bytes = ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN);
             if (key == null) bytes.putInt(value);
+            else if (this == RENDER_SCALE) bytes.putFloat(value / 100f);
             else bytes.putFloat(value);
             return bytes.array();
         }
@@ -56,6 +61,8 @@ final class OverlaySettings {
             int value = setting.defaultValue;
             try {
                 // Read pending enemy values again if the menu reattaches in the same process.
+                if (setting == Setting.FPS_LIMIT && preferences.getBoolean("fps_cap_30", false)) value = 30;
+                if (setting == Setting.RENDER_SCALE && preferences.getBoolean("render_scale_75", false)) value = 75;
                 int selected = setting.key == null
                         ? ByteBuffer.wrap(readBytes(setting.offset)).order(ByteOrder.LITTLE_ENDIAN).getInt()
                         : preferences.getInt(setting.key, value);
@@ -70,7 +77,7 @@ final class OverlaySettings {
     boolean restoreSpeeds() {
         boolean restored = true;
         for (Setting setting : Setting.values()) {
-            if (setting.key == null) continue;
+            if (setting != Setting.BATTLE_TURBO && setting != Setting.FIELD_DASH) continue;
             try {
                 writeVerified(setting, current(setting));
             } catch (IOException | ReflectiveOperationException | RuntimeException | LinkageError failure) {
@@ -92,10 +99,15 @@ final class OverlaySettings {
     void apply(Setting setting, int value) throws IOException, ReflectiveOperationException {
         if (!setting.accepts(value)) throw new IllegalArgumentException("Invalid " + setting);
         writeVerified(setting, value);
-        values.put(setting, value);
         if (setting.key != null && !preferences.edit().putInt(setting.key, value).commit()) {
+            writeVerified(setting, current(setting));
             throw new IOException("Could not save " + setting);
         }
+        values.put(setting, value);
+    }
+
+    void restoreGraphics(Setting setting) throws IOException, ReflectiveOperationException {
+        writeVerified(setting, current(setting));
     }
 
     boolean restoreToggle(GameToggles toggle) throws IOException, ReflectiveOperationException {

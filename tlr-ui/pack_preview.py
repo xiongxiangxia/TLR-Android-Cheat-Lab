@@ -161,6 +161,10 @@ def build(source, destination, menu, helper=None, enemy_hp=False, awakening_delt
                 if enemy_hp:
                     from patch_enemy_attack import patch as patch_attack
                     content = patch_attack(content)
+                    from patch_graphics_options import patch as patch_graphics
+                    content = patch_graphics(content)
+                    from patch_teleport import patch as patch_teleport
+                    content = patch_teleport(content)
             if awakening_delta and name == 'AndroidManifest.xml':
                 old, new = awakening['original_sha1'], awakening['modified_sha1']
                 for codec in ('ascii', 'utf-16-le'):
