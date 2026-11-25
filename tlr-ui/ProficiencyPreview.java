@@ -8,6 +8,7 @@ import android.os.Looper;
 import android.text.SpannableString;
 import android.text.TextUtils;
 import android.text.style.ForegroundColorSpan;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
@@ -43,8 +44,7 @@ public final class ProficiencyPreview {
         Context context = menu.getContext();
         OverlaySettings settings = new OverlaySettings(
                 context.getSharedPreferences("tlr_overlay_settings", Context.MODE_PRIVATE), rmsLoader);
-        insertMaterialControls(menu, settings, rmsLoader);
-        styleCheatSwitches(menu);
+        insertCheatControls(menu, settings, rmsLoader);
         int count = menu.getChildCount();
         View[] original = new View[count];
         int[] visibility = new int[count];
@@ -68,11 +68,7 @@ public final class ProficiencyPreview {
         proficiency.setVisibility(View.GONE);
         menu.addView(proficiency, menu.getChildCount() - 1, new LinearLayout.LayoutParams(-1, 0, 1));
 
-        EncounterPage encounter = new EncounterPage(context, settings);
-        LinearLayout enemy = new LinearLayout(context);
-        enemy.setOrientation(LinearLayout.VERTICAL);
-        enemy.addView(buildHpPage(context, settings), new LinearLayout.LayoutParams(-1, -2));
-        enemy.addView(encounter, new LinearLayout.LayoutParams(-1, 0, 1));
+        EnemyPage enemy = new EnemyPage(context, settings);
         enemy.setVisibility(View.GONE);
         menu.addView(enemy, menu.getChildCount() - 1, new LinearLayout.LayoutParams(-1, 0, 1));
         View speed = buildSpeedPage(context, settings);
@@ -88,7 +84,7 @@ public final class ProficiencyPreview {
         View[] current = {null};
         reset.setOnClickListener(view -> {
             if (current[0] == null) {
-                resetCheats(menu, rmsLoader);
+                resetCheatSwitches(menu);
             } else {
                 resetPage(current[0]);
             }
@@ -103,7 +99,7 @@ public final class ProficiencyPreview {
             current[0] = enemy;
             reset.setEnabled(true);
             showPage(original, visibility, pages, 1);
-            encounter.load();
+            enemy.load();
         });
         speedTab.setOnClickListener(view -> {
             current[0] = speed;
@@ -123,7 +119,9 @@ public final class ProficiencyPreview {
     }
 
     private static void resetPage(View view) {
-        if (view instanceof Button && "tlr-reset".equals(view.getTag())) {
+        if (view instanceof EnemyPage) {
+            ((EnemyPage) view).restoreDefaults();
+        } else if (view instanceof Button && "tlr-reset".equals(view.getTag())) {
             view.performClick();
         } else if (view instanceof Switch && "tlr-graphics".equals(view.getTag())) {
             Switch toggle = (Switch) view;
@@ -132,10 +130,6 @@ public final class ProficiencyPreview {
             ViewGroup group = (ViewGroup) view;
             for (int i = 0; i < group.getChildCount(); i++) resetPage(group.getChildAt(i));
         }
-    }
-
-    private static void resetCheats(View menu, ClassLoader loader) {
-        resetCheatSwitches(menu);
     }
 
     private static void resetCheatSwitches(View view) {
@@ -148,63 +142,71 @@ public final class ProficiencyPreview {
         }
     }
 
-    private static void styleCheatSwitches(View view) {
-        if (view instanceof Switch) {
-            Switch toggle = (Switch) view;
-            toggle.setTextColor(Color.WHITE);
-            toggle.setTextSize(13);
-            toggle.setTypeface(null, Typeface.NORMAL);
-        } else if (view instanceof ViewGroup) {
-            ViewGroup group = (ViewGroup) view;
-            for (int i = 0; i < group.getChildCount(); i++) styleCheatSwitches(group.getChildAt(i));
-        }
-    }
-
-    private static void insertMaterialControls(LinearLayout menu, OverlaySettings settings, ClassLoader loader) {
-        View controls = buildMaterialControls(menu.getContext(), settings);
-        try {
-            Class<?> genesis = Class.forName("com.fiveplay.mod.RMS.internal.GenesisRMS", false, loader);
-            List<?> rows = (List<?>) genesis.getField("objectItemModMenu").get(null);
-            for (Object item : rows) {
-                Object[] row = (Object[]) item;
-                if (!Integer.valueOf(1).equals(row[1]) || !(row[2] instanceof View)) continue;
-                View highDamage = (View) row[2];
-                if (highDamage instanceof Switch && highDamage.getParent() instanceof LinearLayout) {
-                    highDamage = (View) highDamage.getParent();
-                }
-                if (highDamage.getParent() instanceof LinearLayout) {
-                    LinearLayout list = (LinearLayout) highDamage.getParent();
-                    list.addView(controls, list.indexOfChild(highDamage) + 1, new LinearLayout.LayoutParams(-1, -2));
-                    return;
-                }
-            }
-        } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
-            android.util.Log.w("TLRSettings", "Could not locate the original mod list", failure);
-        }
-        menu.addView(controls, menu.getChildCount() - 1, new LinearLayout.LayoutParams(-1, -2));
-    }
-
-    private static View buildMaterialControls(Context context, OverlaySettings settings) {
+    private static void insertCheatControls(LinearLayout menu, OverlaySettings settings, ClassLoader loader) {
+        Context context = menu.getContext();
         LinearLayout panel = new LinearLayout(context);
         panel.setOrientation(LinearLayout.VERTICAL);
         int horizontal = dp(context, 8);
         panel.setPadding(horizontal, 0, horizontal, 0);
+
+        try {
+            Class<?> genesis = Class.forName("com.fiveplay.mod.RMS.internal.GenesisRMS", false, loader);
+            List<?> rows = (List<?>) genesis.getField("objectItemModMenu").get(null);
+            Switch godMode = null;
+            Switch highDamage = null;
+            for (Object item : rows) {
+                if (!(item instanceof Object[])) continue;
+                Object[] row = (Object[]) item;
+                if (row.length < 3 || !(row[2] instanceof Switch)) continue;
+                if (Integer.valueOf(0).equals(row[1])) godMode = (Switch) row[2];
+                if (Integer.valueOf(1).equals(row[1])) highDamage = (Switch) row[2];
+            }
+            if (godMode != null && highDamage != null && godMode.getParent() instanceof LinearLayout
+                    && highDamage.getParent() instanceof LinearLayout) {
+                LinearLayout godRow = (LinearLayout) godMode.getParent();
+                LinearLayout damageRow = (LinearLayout) highDamage.getParent();
+                if (godRow.getParent() == damageRow.getParent() && damageRow.getParent() instanceof LinearLayout) {
+                    LinearLayout list = (LinearLayout) damageRow.getParent();
+                    addOriginalToggle(panel, godMode, "God Mode");
+                    addOriginalToggle(panel, highDamage, "High Damage");
+                    list.addView(panel, list.indexOfChild(godRow), new LinearLayout.LayoutParams(-1, -2));
+                    godRow.setVisibility(View.GONE);
+                    damageRow.setVisibility(View.GONE);
+                }
+            }
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError failure) {
+            android.util.Log.w("TLRSettings", "Could not replace the original switches", failure);
+        }
+        if (panel.getParent() == null) {
+            menu.addView(panel, menu.getChildCount() - 1, new LinearLayout.LayoutParams(-1, -2));
+        }
         TextView status = help(context, "");
         status.setVisibility(View.GONE);
         addSavedToggle(panel, settings, GameToggles.CRAFTING, "Craft Without Materials", status);
         addSavedToggle(panel, settings, GameToggles.ITEM_ARTS, "Keep Item Art Components", status);
         panel.addView(status);
-        return panel;
+    }
+
+    private static void addOriginalToggle(LinearLayout panel, Switch original, String title) {
+        Switch toggle = addCheatSwitch(panel, title);
+        toggle.setChecked(original.isChecked());
+        // RMS dispatches and saves the option from the original checked-change listener.
+        toggle.setOnClickListener(view -> original.setChecked(toggle.isChecked()));
+    }
+
+    private static Switch addCheatSwitch(LinearLayout panel, String title) {
+        Switch toggle = new Switch(panel.getContext());
+        toggle.setText(title);
+        toggle.setTextColor(Color.WHITE);
+        toggle.setTextSize(13);
+        panel.addView(toggle, new LinearLayout.LayoutParams(-1, -2));
+        return toggle;
     }
 
     private static void addSavedToggle(LinearLayout panel, OverlaySettings settings, GameToggles patch,
             String title, TextView status) {
-        Switch toggle = new Switch(panel.getContext());
-        toggle.setText(title);
+        Switch toggle = addCheatSwitch(panel, title);
         if (patch == GameToggles.FPS_30) toggle.setTag("tlr-graphics");
-        toggle.setTextColor(Color.WHITE);
-        toggle.setTextSize(13);
-        panel.addView(toggle, new LinearLayout.LayoutParams(-1, -2));
         try {
             toggle.setChecked(settings.restoreToggle(patch));
         } catch (IOException | ReflectiveOperationException | RuntimeException | LinkageError failure) {
@@ -240,25 +242,33 @@ public final class ProficiencyPreview {
         return pageScroll(panel);
     }
 
-    private static final class EncounterPage extends LinearLayout {
+    private static final class EnemyPage extends LinearLayout {
         private static final int[] NAME_COLORS = {
             Color.rgb(234, 211, 133), Color.rgb(157, 212, 161), Color.rgb(229, 151, 151)
         };
         private final OverlaySettings settings;
         private final ListView suggestions;
         private final TextView status;
-        private final Button reset;
+        private final LinearLayout hp;
         private List<EncounterCatalog.Option> catalog;
+        private boolean selectionLoaded;
         private EncounterCatalog.Option applied = EncounterCatalog.NONE;
         private int category = EncounterCatalog.REGULAR;
 
-        EncounterPage(Context context, OverlaySettings settings) {
+        EnemyPage(Context context, OverlaySettings settings) {
             super(context);
             this.settings = settings;
             setOrientation(VERTICAL);
             setBackgroundColor(Color.rgb(28, 33, 43));
             int padding = dp(context, 8);
-            setPadding(padding, dp(context, 2), padding, padding);
+            setPadding(padding, 0, padding, 0);
+            suggestions = new ListView(context);
+            suggestions.setContentDescription("Enemy HP and encounter replacement");
+            LinearLayout header = new LinearLayout(context);
+            header.setOrientation(VERTICAL);
+            hp = buildHpPage(context, settings);
+            header.addView(hp);
+            header.addView(heading(context, "Encounter Replacement"));
             LinearLayout tabs = new LinearLayout(context);
             String[] labels = {"Regular Monsters", "Rare Monsters", "Bosses"};
             for (int i = 0; i < labels.length; i++) {
@@ -272,23 +282,21 @@ public final class ProficiencyPreview {
                     showCategory();
                 });
             }
-            addView(tabs);
+            header.addView(tabs);
             status = label(context, "", 12);
-            addView(status);
-            suggestions = new ListView(context);
-            suggestions.setContentDescription("Select encounter");
-            addView(suggestions, new LinearLayout.LayoutParams(-1, 0, 1));
+            header.addView(status);
+            header.addView(help(context, "Select a monster to replace eligible field encounters. Select None to turn it off."));
+            suggestions.addHeaderView(header, null, false);
+            addView(suggestions, new LinearLayout.LayoutParams(-1, -1));
             suggestions.setOnItemClickListener((parent, view, position, id) -> {
                 Object row = parent.getItemAtPosition(position);
                 if (row instanceof EncounterCatalog.Option) applyOption((EncounterCatalog.Option) row);
             });
-            reset = button(context, "Restore Defaults");
-            reset.setTag("tlr-reset");
-            reset.setVisibility(GONE);
-            reset.setEnabled(false);
-            reset.setOnClickListener(view -> applyOption(EncounterCatalog.NONE));
-            addView(reset);
-            addView(help(context, "Select a monster to replace eligible field encounters. Select None to turn it off."));
+        }
+
+        void restoreDefaults() {
+            resetPage(hp);
+            applyOption(EncounterCatalog.NONE);
         }
 
         private static int color(EncounterCatalog.Option option) {
@@ -297,12 +305,13 @@ public final class ProficiencyPreview {
 
         private void applyOption(EncounterCatalog.Option option) {
             try {
-                if (option.formation >= 0 && settings.isInBattle()) {
+                if (settings.isInBattle()) {
                     status.setTextColor(MUTED_TEXT);
                     status.setText("Return to the field to change the encounter.");
                     return;
                 }
                 EncounterCatalog.apply(settings, option);
+                selectionLoaded = true;
                 applied = option;
                 showStatus();
             } catch (IOException | ReflectiveOperationException | RuntimeException | LinkageError failure) {
@@ -313,33 +322,34 @@ public final class ProficiencyPreview {
         }
 
         void load() {
-            if (catalog != null) return;
+            if (selectionLoaded && catalog != null) return;
             try {
-                List<EncounterCatalog.Option> options = EncounterCatalog.read(getContext());
-                int current = EncounterCatalog.selected(settings);
-                for (EncounterCatalog.Option option : options) {
+                if (catalog == null) catalog = EncounterCatalog.read(getContext());
+                int current = selectionLoaded ? applied.formation : EncounterCatalog.selected(settings);
+                for (EncounterCatalog.Option option : catalog) {
                     if (option.formation == current) {
                         applied = option;
                         category = option.category;
                         break;
                     }
                 }
-                catalog = options;
+                selectionLoaded = true;
                 showCategory();
-                reset.setEnabled(true);
                 showStatus();
             } catch (IOException | ReflectiveOperationException | RuntimeException | LinkageError failure) {
                 android.util.Log.w("TLREncounter", "Could not open encounters", failure);
-                status.setText("Could not load encounters. Reopen this tab to retry.");
+                showCategory();
+                status.setText("Could not read encounter selection. Reopen this tab to retry.");
             }
         }
 
         private void showCategory() {
-            if (catalog == null) return;
             List<EncounterCatalog.Option> options = new ArrayList<>();
-            options.add(EncounterCatalog.NONE);
-            for (EncounterCatalog.Option option : catalog) {
-                if (option.formation >= 0 && option.category == category) options.add(option);
+            if (catalog != null) {
+                options.add(EncounterCatalog.NONE);
+                for (EncounterCatalog.Option option : catalog) {
+                    if (option.formation >= 0 && option.category == category) options.add(option);
+                }
             }
             suggestions.setAdapter(new ArrayAdapter<EncounterCatalog.Option>(
                     getContext(), android.R.layout.simple_list_item_1, options) {
@@ -370,6 +380,7 @@ public final class ProficiencyPreview {
     private static final class ProficiencyPage extends LinearLayout {
         private final ClassLoader loader;
         private final Spinner selector;
+        private final LinearLayout statusRow;
         private final TextView status;
         private final Button refresh;
         private final ScrollView scroll;
@@ -378,6 +389,8 @@ public final class ProficiencyPreview {
         private final LinearLayout details;
         private final LinearLayout combatArts;
         private final TextView awakening;
+        private final ScrollView classScroll;
+        private final LinearLayout classDetails;
 
         ProficiencyPage(Context context, ClassLoader loader) {
             super(context);
@@ -388,18 +401,31 @@ public final class ProficiencyPreview {
             setPadding(padding, dp(context, 2), padding, padding);
 
             LinearLayout controls = new LinearLayout(context);
+            controls.setGravity(Gravity.CENTER_VERTICAL);
             selector = new Spinner(context, Spinner.MODE_DROPDOWN);
             selector.setContentDescription("Select party member");
+            selector.setDropDownWidth(dp(context, 210));
             selector.setEnabled(false);
             refresh = button(context, "Refresh");
-            controls.addView(selector, new LinearLayout.LayoutParams(dp(context, 145), -2));
+            controls.addView(selector, new LinearLayout.LayoutParams(0, -2, 2));
             awakening = label(context, "", 12);
             awakening.setTextColor(ACCENT_TEXT);
-            controls.addView(awakening, new LinearLayout.LayoutParams(0, -2, 1));
-            controls.addView(refresh, new LinearLayout.LayoutParams(-2, -2));
+            controls.addView(awakening, new LinearLayout.LayoutParams(dp(context, 88), -2));
+            classScroll = new ScrollView(context);
+            classScroll.setContentDescription("Class and class bonuses");
+            classScroll.setScrollbarFadingEnabled(false);
+            classDetails = new LinearLayout(context);
+            classDetails.setOrientation(VERTICAL);
+            classDetails.setPadding(0, 0, dp(context, 8), 0);
+            classScroll.addView(classDetails, new ScrollView.LayoutParams(-1, -2));
+            controls.addView(classScroll, new LinearLayout.LayoutParams(0, dp(context, 40), 3));
             addView(controls);
+            statusRow = new LinearLayout(context);
+            statusRow.setGravity(Gravity.CENTER_VERTICAL);
             status = label(context, "", 12);
-            addView(status);
+            statusRow.addView(status, new LinearLayout.LayoutParams(0, -2, 1));
+            statusRow.addView(refresh, new LinearLayout.LayoutParams(-2, -2));
+            addView(statusRow);
             awakening.setVisibility(GONE);
 
             body = new LinearLayout(context);
@@ -426,6 +452,7 @@ public final class ProficiencyPreview {
                     details.removeAllViews();
                     combatArts.removeAllViews();
                     awakening.setVisibility(GONE);
+                    classDetails.removeAllViews();
                 }
             });
             refresh.setOnClickListener(view -> refresh());
@@ -438,9 +465,10 @@ public final class ProficiencyPreview {
                     ? ((GameProficiency.Member) selected).id : -1;
             refresh.setEnabled(false);
             selector.setEnabled(false);
-            status.setVisibility(VISIBLE);
+            statusRow.setVisibility(VISIBLE);
             status.setText("Loading party…");
             awakening.setVisibility(GONE);
+            classDetails.removeAllViews();
             body.setVisibility(GONE);
             new Thread(() -> {
                 try {
@@ -474,18 +502,33 @@ public final class ProficiencyPreview {
             }
             selector.setSelection(index);
             selector.setEnabled(true);
-            status.setVisibility(GONE);
+            statusRow.setVisibility(GONE);
             body.setVisibility(VISIBLE);
             showMember(members.get(index));
         }
 
         private void showMember(GameProficiency.Member member) {
-            String summary = "Awakened: " + member.awakening + "   ·   Class: " + (member.job == null ? "—" : member.job.name);
-            if (member.job != null && !member.job.bonuses.isEmpty()) {
-                summary += "   ·   " + TextUtils.join("  ·  ", member.job.bonuses);
-            }
-            awakening.setText(summary);
+            awakening.setText("Awakened: " + member.awakening);
             awakening.setVisibility(VISIBLE);
+            Context context = getContext();
+            classDetails.removeAllViews();
+            TextView className = label(context, member.job == null ? "—" : member.job.name, 13);
+            className.setGravity(Gravity.CENTER_VERTICAL);
+            className.setMaxLines(2);
+            className.setEllipsize(TextUtils.TruncateAt.END);
+            className.setTypeface(null, Typeface.BOLD);
+            classDetails.addView(className, new LinearLayout.LayoutParams(-1, dp(context, 40)));
+            if (member.job != null) {
+                for (String bonus : member.job.bonuses) {
+                    TextView line = label(context, bonus, 12);
+                    line.setTextColor(MUTED_TEXT);
+                    line.setGravity(Gravity.CENTER_VERTICAL);
+                    line.setMinHeight(dp(context, 32));
+                    classDetails.addView(line, new LinearLayout.LayoutParams(-1, -2));
+                }
+            }
+            classScroll.scrollTo(0, 0);
+            classScroll.post(() -> classScroll.scrollTo(0, 0));
             render(details, combatArts, member);
             scroll.scrollTo(0, 0);
             combatScroll.scrollTo(0, 0);
@@ -589,8 +632,9 @@ public final class ProficiencyPreview {
         panel.setPadding(padding, padding, padding, padding);
 
         int current = settings.current(Setting.ENEMY_HP);
-        TextView multiplier = label(context, "Next battle: " + scale(current) + "x", 14);
-        TextView status = label(context, "", 12);
+        TextView multiplier = heading(context, "Enemy HP   " + scale(current) + "x");
+        TextView status = help(context, "");
+        status.setVisibility(View.GONE);
         SeekBar slider = new SeekBar(context);
         slider.setMax(HP_VALUES.length - 1);
         slider.setProgress(Arrays.binarySearch(HP_VALUES, current));
@@ -603,16 +647,18 @@ public final class ProficiencyPreview {
             try {
                 if (settings.isInBattle()) {
                     status.setText("Return to the field to change enemy HP.");
+                    status.setVisibility(View.VISIBLE);
                 } else {
                     settings.apply(Setting.ENEMY_HP, next);
-                    status.setText("Set for the next battle.");
+                    status.setVisibility(View.GONE);
                 }
             } catch (IOException | ReflectiveOperationException | RuntimeException | LinkageError failure) {
                 status.setText("Could not change the multiplier.");
+                status.setVisibility(View.VISIBLE);
             }
             int active = settings.current(Setting.ENEMY_HP);
             slider.setProgress(Arrays.binarySearch(HP_VALUES, active));
-            multiplier.setText("Next battle: " + scale(active) + "x");
+            multiplier.setText("Enemy HP   " + scale(active) + "x");
         };
         slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
@@ -626,7 +672,7 @@ public final class ProficiencyPreview {
         panel.addView(slider, new LinearLayout.LayoutParams(-1, -2));
         panel.addView(reset);
         panel.addView(status);
-        addPageNote(panel, "Adjust outside battle. Takes effect starting with the next battle. Resets to 1.0x when the game restarts.");
+        panel.addView(help(context, "Takes effect from the next battle. Resets to 1.0x on restart."));
         return panel;
     }
 
@@ -718,12 +764,16 @@ public final class ProficiencyPreview {
         return scroll;
     }
 
-    private static <T> ArrayAdapter<T> spinnerOptions(Context context, List<T> options) {
-        ArrayAdapter<T> adapter = new ArrayAdapter<T>(context, android.R.layout.simple_spinner_item, options) {
+    private static ArrayAdapter<GameProficiency.Member> spinnerOptions(Context context, List<GameProficiency.Member> options) {
+        ArrayAdapter<GameProficiency.Member> adapter = new ArrayAdapter<GameProficiency.Member>(
+                context, android.R.layout.simple_spinner_item, options) {
             @Override public View getView(int position, View convertView, ViewGroup parent) {
                 TextView text = (TextView) super.getView(position, convertView, parent);
+                text.setText(getItem(position).name);
                 text.setTextColor(Color.WHITE);
                 text.setTextSize(12);
+                text.setSingleLine(true);
+                text.setEllipsize(TextUtils.TruncateAt.END);
                 return text;
             }
 
