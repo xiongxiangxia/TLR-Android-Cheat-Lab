@@ -203,10 +203,9 @@ public final class ProficiencyPreview {
         return toggle;
     }
 
-    private static void addSavedToggle(LinearLayout panel, OverlaySettings settings, GameToggles patch,
+    private static Switch addSavedToggle(LinearLayout panel, OverlaySettings settings, GameToggles patch,
             String title, TextView status) {
         Switch toggle = addCheatSwitch(panel, title);
-        if (patch == GameToggles.FPS_30) toggle.setTag("tlr-graphics");
         try {
             toggle.setChecked(settings.restoreToggle(patch));
         } catch (IOException | ReflectiveOperationException | RuntimeException | LinkageError failure) {
@@ -226,6 +225,7 @@ public final class ProficiencyPreview {
                 android.util.Log.w("TLRSettings", "Could not change " + title, failure);
             }
         });
+        return toggle;
     }
 
     private static View buildGraphicsPage(Context context, OverlaySettings settings) {
@@ -236,9 +236,10 @@ public final class ProficiencyPreview {
         panel.setPadding(padding, padding, padding, padding);
         TextView status = help(context, "");
         status.setVisibility(View.GONE);
-        addSavedToggle(panel, settings, GameToggles.FPS_30, "Limit to 30 FPS", status);
+        addSavedToggle(panel, settings, GameToggles.FPS_30, "Limit to 30 FPS", status).setTag("tlr-graphics");
+        addSavedToggle(panel, settings, GameToggles.RENDER_SCALE_75, "75% 3D Render Scale", status).setTag("tlr-graphics");
         panel.addView(status);
-        addPageNote(panel, "Caps the engine at 30 FPS. This setting is saved.");
+        addPageNote(panel, "Render scale applies to supported 3D scenes. Both options are saved.");
         return pageScroll(panel);
     }
 

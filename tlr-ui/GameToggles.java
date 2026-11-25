@@ -13,7 +13,9 @@ enum GameToggles {
     // The battle animation callback's call to Script_ItemDel_ItemSkillUseComponent.
     ITEM_ARTS("keep_item_art_components", new long[]{0x55D5138L}, new int[]{0x94012A8B}, new int[]{0xD503201F}),
     // Use 30 Hz in the engine's frame limiter before it calculates the sleep duration.
-    FPS_30("fps_cap_30", new long[]{0x542BA00L}, new int[]{0x1E210C02}, new int[]{0x1E27D002});
+    FPS_30("fps_cap_30", new long[]{0x542BA00L}, new int[]{0x1E210C02}, new int[]{0x1E27D002}),
+    // Override the legacy viewport scale where the renderer already permits screen percentage.
+    RENDER_SCALE_75("render_scale_75", new long[]{0x4EFCAB8L}, new int[]{0x94031DE7}, new int[]{0x1E2D1000});
 
     final String key;
     private final long[] sites;
