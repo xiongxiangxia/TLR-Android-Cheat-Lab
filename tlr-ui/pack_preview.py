@@ -40,6 +40,15 @@ ENGLISH_RESTORED_MENU = '''
 
     new-instance v1, Ljava/util/ArrayList;'''
 CLOSE_BUTTON_CHILD = '    invoke-virtual {v3, v5}, Landroid/widget/LinearLayout;->addView(Landroid/view/View;)V\n\n'
+SHOW_MENU = '    invoke-virtual {p1, v1}, Landroid/view/View;->setVisibility(I)V\n\n    goto :goto_db'
+PREPARE_MENU = '''    invoke-virtual {p1}, Landroid/view/View;->getTag()Ljava/lang/Object;
+    move-result-object p2
+    instance-of v2, p2, Ljava/lang/Runnable;
+    if-eqz v2, :tlr_show_menu
+    check-cast p2, Ljava/lang/Runnable;
+    invoke-interface {p2}, Ljava/lang/Runnable;->run()V
+    :tlr_show_menu
+'''
 
 
 def hook_smali(path, external_helper=False):
@@ -67,6 +76,11 @@ def hook_smali(path, external_helper=False):
         if genesis.count(CLOSE_BUTTON_CHILD) != 1:
             raise ValueError('Unexpected RMS Close button construction')
         genesis_path.write_text(genesis.replace(CLOSE_BUTTON_CHILD, ''), encoding='utf-8')
+        touch_path = path.with_name('ModMenuRMS$1.smali')
+        touch = touch_path.read_text(encoding='utf-8')
+        if touch.count(SHOW_MENU) != 1:
+            raise ValueError('Unexpected RMS menu opening path')
+        touch_path.write_text(touch.replace(SHOW_MENU, PREPARE_MENU + SHOW_MENU), encoding='utf-8')
     source = source.replace(ASSIGN, hook)
     if external_helper:
         source += Path(__file__).with_name('preview_bridge.smali').read_text(encoding='utf-8')
@@ -169,6 +183,10 @@ def build(source, destination, menu, helper=None, enemy_hp=False, awakening_delt
                     content = patch_title_reset(content)
                     from patch_game_speed import patch as patch_game_speed
                     content = patch_game_speed(content)
+                    from patch_combat_effects import patch as patch_combat_effects
+                    content = patch_combat_effects(content)
+                    from patch_inventory import patch as patch_inventory
+                    content = patch_inventory(content)
             if awakening_delta and name == 'AndroidManifest.xml':
                 old, new = awakening['original_sha1'], awakening['modified_sha1']
                 for codec in ('ascii', 'utf-16-le'):

@@ -3,12 +3,12 @@
 import struct
 
 from keystone import Ks, KS_ARCH_ARM64, KS_MODE_LITTLE_ENDIAN
-from patch_enemy_hp import LATCHED, START_HOOK, START_STUB
+from patch_enemy_hp import LATCHED
 
 
 CODE_PAGE = 0x7DFF000
 PENDING_ATTACK = CODE_PAGE
-LATCHED_ATTACK = LATCHED + 12  # Keep clear of the adjacent battle state and speed debug sample.
+LATCHED_ATTACK = LATCHED + 12
 PAGE_SIZE = 0x1000
 FILE_ALIGNMENT = 0x10000
 
@@ -64,25 +64,13 @@ def patch(data):
     def put(address, code):
         result[address:address + len(code)] = code
 
-    start_return = START_STUB + 24
-    expected = encode(start_return, f'b {START_HOOK + 4:#x}')
-    if result[start_return:start_return + 4] != expected:
-        raise ValueError('Unexpected battle start trampoline')
     for address, expected, _ in GETTERS:
         if result[address:address + 4] != bytes.fromhex(expected):
             raise ValueError(f'Unexpected damage read at {address:#x}')
 
     add_executable_page(result)
     struct.pack_into('<I', result, PENDING_ATTACK, 10)
-    latch = CODE_PAGE + 4
-    start_code = encode(latch, f'''
-        ldr w8, {PENDING_ATTACK:#x}
-        str w8, [x10, #{LATCHED_ATTACK & 0xfff:#x}]
-        b {START_HOOK + 4:#x}
-    ''')
-    put(latch, start_code)
-    put(start_return, encode(start_return, f'b {latch:#x}'))
-    first_getter = latch + len(start_code)
+    first_getter = CODE_PAGE + 4
     common = first_getter + len(GETTERS) * 12
     for index, (address, original, get_row) in enumerate(GETTERS):
         wrapper = first_getter + index * 12
@@ -100,8 +88,7 @@ def patch(data):
         ldrsb w9, [x11, #7]
         cmp w9, #39
         b.hi done
-        adrp x9, {LATCHED_ATTACK & ~0xfff:#x}
-        ldr w9, [x9, #{LATCHED_ATTACK & 0xfff:#x}]
+        ldr w9, {PENDING_ATTACK:#x}
         sub w10, w9, #1
         cmp w10, #49
         b.hi done
@@ -122,4 +109,127 @@ def patch(data):
     if common + len(code) > CODE_PAGE + PAGE_SIZE:
         raise ValueError('Attack code exceeds its executable page')
     put(common, code)
+    # Check the leader's Check Arts flag before automatic Arcana changes the
+    # union's already selected commands. The ordinary command list has its own check.
+    arcana_hook, arcana_stub, arcana_limit = 0x562C320, CODE_PAGE + 0xA0, CODE_PAGE + 0x180
+    if common + len(code) > arcana_stub or any(result[arcana_stub:arcana_limit]):
+        raise ValueError('Arcana check overlaps existing code')
+    if result[arcana_hook:arcana_hook + 4] != encode(arcana_hook, 'bl 0x562dd10'):
+        raise ValueError('Unexpected automatic Arcana call')
+    code = encode(arcana_stub, '''
+        stp x19, x20, [sp, #-32]!
+        str x30, [sp, #16]
+        mov w19, w0
+        bl 0x562dd10
+        mov w20, w0
+        sub w8, w20, #1858
+        cmp w8, #24
+        b.ls group
+        sub w8, w20, #2755
+        cmp w8, #4
+        b.hi done
+        group:
+        mov w9, #5
+        udiv w10, w8, w9
+        msub w8, w10, w9, w8
+        sub w8, w20, w8
+        str w8, [sp, #24]
+        mov w0, w19
+        mov w1, wzr
+        bl 0x55db40c
+        cmp w0, #39
+        b.hi done
+        bl 0x55f1988
+        cmp w0, #403
+        b.hi done
+        bl 0x564d670
+        adrp x8, #0x8501000
+        ldr x8, [x8, #0xfb0]
+        ldr x8, [x8]
+        ldr x8, [x8, #0x28]
+        ldr x8, [x8, #0x28]
+        ldr w9, [x8, #0x3f8c]
+        cmp w0, w9
+        b.hs done
+        ldr w9, [x8, #0x3f88]
+        ldr x8, [x8, #0x3fb0]
+        umaddl x8, w0, w9, x8
+        ldr w9, [sp, #24]
+        add x10, x8, #0x320
+        mov w11, #200
+        mov w14, w20
+        scan:
+        ldrh w12, [x8], #2
+        ldrb w13, [x10], #1
+        sub w12, w12, w9
+        cmp w12, #4
+        b.hi next
+        cmp w13, #1
+        b.ne done
+        mov w14, #-1
+        next:
+        subs w11, w11, #1
+        b.ne scan
+        mov w20, w14
+        done:
+        mov w0, w20
+        ldr x30, [sp, #16]
+        ldp x19, x20, [sp], #32
+        ret
+    ''')
+    if arcana_stub + len(code) > arcana_limit:
+        raise ValueError('Arcana check exceeds its reservation')
+    put(arcana_stub, code)
+    put(arcana_hook, encode(arcana_hook, f'bl {arcana_stub:#x}'))
+
+    setting = CODE_PAGE + 0x180
+    if any(result[setting:setting + 4]):
+        raise ValueError('Growth setting overlaps existing code')
+    # Boost arts and skill growth, plus weapon and shield growth at settlement.
+    # These routines receive the newly earned growth in w2.
+    growth_awards = (
+        (0x56076DC, 'fa67bba9', 'stp x26, x25, [sp, #-0x50]!'),  # Equipment
+        (0x5662B3C, 'f85fbca9', 'stp x24, x23, [sp, #-0x40]!'),  # Combat arts
+        (0x56652B4, 'f85fbca9', 'stp x24, x23, [sp, #-0x40]!'),  # Weapon skills
+        (0x5667688, 'f85fbca9', 'stp x24, x23, [sp, #-0x40]!'),  # Wield styles
+        (0x566A77C, 'f85fbca9', 'stp x24, x23, [sp, #-0x40]!'),  # Item arts
+        (0x566B4FC, 'f85fbca9', 'stp x24, x23, [sp, #-0x40]!'),  # Item skills
+        (0x566DF7C, 'f85fbca9', 'stp x24, x23, [sp, #-0x40]!'),  # Mystic arts
+        (0x5670EB4, 'f85fbca9', 'stp x24, x23, [sp, #-0x40]!'),  # Mystic skills
+    )
+    stub = CODE_PAGE + 0xE40
+    growth_limit = CODE_PAGE + 0xF00
+    if any(result[stub:growth_limit]):
+        raise ValueError('Growth code overlaps existing code')
+    scaler = stub + 16 * len(growth_awards)
+    for address, expected, original in growth_awards:
+        if result[address:address + 4] != bytes.fromhex(expected):
+            raise ValueError(f'Unexpected growth instruction at {address:#x}')
+        code = encode(stub, f'''
+            adr x17, resume
+            b {scaler:#x}
+            resume:
+            {original}
+            b {address + 4:#x}
+        ''')
+        if len(code) != 16:
+            raise ValueError('Unexpected growth wrapper size')
+        put(stub, code)
+        put(address, encode(address, f'b {stub:#x}'))
+        stub += len(code)
+    code = encode(scaler, f'''
+        ldr w8, {setting:#x}
+        cbz w8, done
+        cmp w2, #0
+        b.le done
+        smull x8, w2, w8
+        mov w9, #0xfffff
+        cmp x8, x9
+        csel x2, x8, x9, lt
+        done:
+        br x17
+    ''')
+    if scaler + len(code) > growth_limit:
+        raise ValueError('Growth code exceeds its reservation')
+    put(scaler, code)
     return result

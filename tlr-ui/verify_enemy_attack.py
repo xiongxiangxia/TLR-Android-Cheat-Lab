@@ -13,7 +13,7 @@ from unicorn.arm64_const import (
     UC_ARM64_REG_X20,
 )
 
-from patch_enemy_attack import CODE_PAGE, GETTERS, LATCHED_ATTACK, PENDING_ATTACK
+from patch_enemy_attack import CODE_PAGE, GETTERS, PAGE_SIZE, PENDING_ATTACK
 from patch_enemy_hp import HP_HOOK, IN_BATTLE, LATCHED, LIBRARY, PENDING, START_HOOK
 
 
@@ -27,7 +27,7 @@ def verify_elf(before, after):
     new = ELFFile(BytesIO(after))
     old_loads = [segment for segment in old.iter_segments() if segment['p_type'] == 'PT_LOAD']
     rx, rw = [segment for segment in new.iter_segments() if segment['p_type'] == 'PT_LOAD']
-    assert rx['p_filesz'] == rx['p_memsz'] == CODE_PAGE + 0x1000
+    assert rx['p_filesz'] == rx['p_memsz'] == CODE_PAGE + PAGE_SIZE
     assert rw['p_vaddr'] == old_loads[1]['p_vaddr']
     assert rw.data() == old_loads[1].data()
     for page in (0x1000, 0x4000, 0x10000):
@@ -64,11 +64,8 @@ def verify_hooks(library):
     put_int(PENDING, 30)
     put_int(PENDING_ATTACK, 23)
     start_battle()
-    assert [get_int(address) for address in (LATCHED, IN_BATTLE, LATCHED_ATTACK)] == [30, 1, 23]
+    assert [get_int(address) for address in (LATCHED, IN_BATTLE)] == [30, 1]
     put_int(PENDING_ATTACK, 50)
-    assert get_int(LATCHED_ATTACK) == 23
-    start_battle()
-    assert get_int(LATCHED_ATTACK) == 50
 
     cases = 0
     # Both generations of the unit/union result are read by the same native getter.
@@ -79,7 +76,7 @@ def verify_hooks(library):
         for source, target in ((40, 0), (79, 39), (39, 0), (80, 0), (-1, 0), (40, -1), (40, 40)):
             vm.mem_write(row + 6, struct.pack('<bb', source, target))
             for multiplier in range(52):
-                put_int(LATCHED_ATTACK, multiplier)
+                put_int(PENDING_ATTACK, multiplier)
                 for damage in (-100, 0, 1, 23, 100, 0x7ffffffe):
                     put_int(value, damage)
                     vm.reg_write(UC_ARM64_REG_X8, x8)
@@ -92,7 +89,7 @@ def verify_hooks(library):
                                 if damage > 0 and scales else damage)
                     assert got == expected, (hook, source, target, multiplier, damage, got, expected)
                     cases += 1
-    print(f'{cases} packaged ARM64 damage cases and battle-start latching passed.')
+    print(f'{cases} packaged ARM64 live damage cases and battle-start HP latching passed.')
 
 
 if __name__ == '__main__':

@@ -1,27 +1,22 @@
-# TLR Android Mod Lab
+# TLR Android Cheat Lab
 
-《最后的神迹 Remastered》Android 1.0.3（内部版本 100004）的个人测试项目。测试 APK 和觉醒补丁见 [Releases](../../releases)。
+《最后的神迹 Remastered》Android 1.0.3（内部版本 100004）的个人修改与研究项目。修改器为英文界面，游戏资源和存档需自行提供。
 
-使用原始 OBB 时，请下载 [v0.17 原始 OBB 版](../../releases/tag/v0.17-proficiency-crafting)。浮窗属性页显示职业及其加成，Mods 页可以开启免素材制作和强化。战斗和移动高速档倍率会自动保存，敌人血量在重启时回到 1 倍。
+## 下载
 
-## 下载哪个版本
+目前最新的 APK 是 **v0.66 测试版**，附件位于 [v0.36 Release](../../releases/tag/v0.36-overlay-style) 中，文件名为 `TLR-1.0.3-v66-maps-magazines-test.apk`。Release 标签沿用原名称，实际版本以附件文件名为准。
 
-| 版本 | 用途 | `patch2.obb` |
-|---|---|---|
-| [v0.17](../../releases/tag/v0.17-proficiency-crafting) | 觉醒修正、职业加成、素材开关和 30 FPS 上限 | 原始文件 |
-| [v0.16](../../releases/tag/v0.16-speed-persistence) | 上一版，供回退 | 原始文件 |
-| [v0.12](../../releases/tag/v0.12-speed-debug) | 手机上验证过的战斗测速版，供回退 | 原始文件 |
-| [v0.8 Patch2](../../releases/tag/v0.8-test) | 觉醒红框对话补丁和配套 APK | 本项目补丁生成的文件 |
+[觉醒对话 patch2 补丁和 Baulson 存档](../../releases/tag/v0.8-test)单独保留。其他旧版本见 [Releases](../../releases)。
 
-Baulson 的 [Master Guardian 存档](../../releases/download/v0.8-test/Baulson-Master-Guardian-savegame01.sav) 保留了原始 Master Scout 的阶级。
+## 安装与存档
 
-## 安装
+先备份存档。当前手机已安装同签名测试版时，可覆盖安装。不同签名的 APK 不能直接覆盖，切换前请确认存档及游戏数据已经备份。v0.66 使用原始 OBB 和原始 data 内的 patch2 文件，保留现有目录与文件名。缺失的游戏下载数据可能需要由游戏重新下载。
 
-1. **先保留可恢复的存档备份。** 手机如果已经安装本项目的测试版，可以覆盖安装。若当前是 5play 原安装包，签名不同，首次切到测试包需要先卸载，优先在测试机操作。安装 APK 后先别启动。
-2. 把原版 `main.100004.…obb` 和 `patch.100004.…obb` 直接放回 `Android/obb/com.square_enix.android_googleplay.thelastremnantremastered/`，文件名保持原样。
-3. **原始 OBB 版**使用原来的 `patch2.com.square_enix.android_googleplay.thelastremnantremastered.obb` 和原来的 `.hash`、`.check`。把三个文件放进 `Android/data/com.square_enix.android_googleplay.thelastremnantremastered/files/`。现有同签名测试包若已用这组文件正常运行，覆盖安装即可。
-4. **v0.8 觉醒版**使用补丁重建的三件套。首次安装可从 v0.8 Release 下载 `Apply-Tlr-Awakening.ps1` 和 `tlr-awakening-patch2.delta`，在 Windows PowerShell 运行下方命令。把生成的同名 OBB、`.hash` 和 `.check` 放进第 3 步的 `files` 目录，替换旧文件。
-5. 文件放好再启动。从觉醒版切回原始 OBB 版时，换回原来的 `patch2` 三件套。
+觉醒红框补丁是可选的独立 patch2 修改。使用原始 patch2 时，对应觉醒补丁功能不生效。补丁脚本及操作说明见 [v0.8 Release](../../releases/tag/v0.8-test)。
+
+### 生成觉醒 patch2
+
+从 v0.8 Release 下载 `Apply-Tlr-Awakening.ps1` 和 `tlr-awakening-patch2.delta`，放在同一目录。在该目录打开 PowerShell，并把示例路径替换成原始 patch2 文件的完整路径：
 
 ```powershell
 .\Apply-Tlr-Awakening.ps1 `
@@ -30,24 +25,29 @@ Baulson 的 [Master Guardian 存档](../../releases/download/v0.8-test/Baulson-M
   -OutputDirectory '.\patched-patch2'
 ```
 
-已有 Python 时也可以用 `python patch_tlr_awakening.py apply <原始OBB> <delta> <新OBB完整路径>`。补丁脚本核对原始和成品 SHA-1。输出目录需要约 1.46 GB 空间。
+脚本生成 patch2 OBB、`.hash` 和 `.check`，将三件套放入手机的 `Android/data/com.square_enix.android_googleplay.thelastremnantremastered/files/`，替换原来的对应文件。请先备份原文件。脚本核对文件哈希，输出目录需要约 1.46 GB 空间。
 
-## 测试顺序
+## 修改器功能
 
-在 `Speed` 页可分别调战斗和移动高速档。滑条以原生高速档为基准，范围为 1 到 5 倍，每次跳 0.5 倍。在战斗外拖动 `Enemy HP` 滑条，从下一场战斗开始生效。默认 1 倍，低于 1 倍按 0.1 间隔，从 1 倍往上按整数间隔。把血量设为 10 倍、两条速度都设为 3 倍，完全退出再打开游戏后，血量应回到 1 倍，两条速度仍为 3 倍。
+- **Cheats** 提供 God Mode、High Damage、两个保存位置、跨地图传送、无素材制作、保留道具技能消耗品、成长经验倍率及添加物品。
+- **Stats** 显示队伍成员的职业、觉醒状态、战斗状态、熟练度和武技数据。
+- **Enemy** 可调整敌人 HP、攻击伤害并选择遇敌替换。HP 设置在下一场战斗生效，敌人攻击倍率可在战斗中调整。实时 HP 为参考显示。
+- **Speed** 控制战斗高速档、移动高速档和整体游戏速度。速度设置会保存，倍率会叠加。
+- **Graphics** 提供帧率上限和渲染比例选项，Default 表示使用游戏原有设置。
+- 添加物品支持装备、消耗品、素材、捕获怪物以及 Maps、Weekly、Daily。地图及杂志固定数量 1，已持有时拒绝重复添加。
 
-`Proficiency` 页的 `Art XP` 是武技的等级经验，`Dir. XP` 是变异方向的经验。正值达到 +85 和 +577 分别进入 Mighty 和 Peerless，负值达到 -85 和 -577 分别进入 Nimble 和 Swift。切到 `Mods` 页，可在制作或强化前开启 `Craft Without Materials`，金币、配方解锁和升级所需的原装备仍照原规则处理。单独打开 `Keep Item Art Components` 时，战斗中发动道具技能后保留所用组件，发动时仍需持有足够的组件。两个开关会跨重启保存。`Graphics` 页可将引擎帧率上限设为 30 FPS，关闭开关即恢复原来的帧率规则。
+普攻 [Weapon]、伤害型 [Item Arts] 及 Ragna-rock 的 [Unknown] 加成包含实验性修正。自动 QTE 成功、队友装备、掉落概率等修改保留在游戏补丁中。具体范围和版本变化见 [修改记录](CHANGELOG.md)。
 
-`Encounters` 页默认选中 `None`。选中怪物后，符合条件的野外遇敌使用该怪物的原有编成和数量。选择持续到恢复默认、切回 `None` 或重启游戏。
+## 测试状态
 
-测第 7 项时，请选已经满足前置条件、仍有后续红框对话的队友。完成一段对话后退出到世界地图，再进城一次，查看下一段是否出现。此改动保留招募、任务、主线和阶段条件。
+这是测试项目。v0.66 的地图和杂志已通过入库边界模拟测试，其地图显示、额外掉落判定仍需手机验证。启动修复、悬浮窗口键盘、跨地图传送等功能依赖设备和场景，使用前请保留存档备份。敌人倍率等功能不保证对每一场特殊战斗生效。
 
-已验证 APK 签名和包结构、敌人血量 ARM64 指令以及补丁重建后的 216 个比较点。手机上的安装、菜单和玩法尚未实测。
+## 源码与构建
 
-## 维护与复现
+`tlr-ui/` 包含悬浮界面、游戏数据读取及 ARM64 补丁；`Build-Tlr.ps1` 负责编译、重打包和签名；`requirements-build.txt` 列出 Python 依赖。构建需要匹配版本的原始 APK、JDK、Android 构建工具、smali/baksmali 和签名密钥。原始 APK、OBB、个人存档、密钥和构建临时目录不在源码仓库中。
 
-- `Build-Tlr.ps1` 从指定版本原始 APK 构建，增加 `-AwakeningDelta` 可生成 v0.8 的数据匹配版。运行 `Get-Help .\Build-Tlr.ps1 -Syntax` 查看参数。
-- 构建需要 Python 3.11+、JDK 17、可供 `javac` 使用的 Android SDK `android.jar`、Android Build Tools、smali/baksmali 3.0.10。Python 构建依赖见 `requirements-build.txt`。
-- 重建 OBB 补丁时先用 `scan_tlr_awakening.py <原始数据目录> <报告.json>`，再运行 `patch_tlr_awakening.py build <原始OBB> <报告.json> <新OBB路径> <新delta路径>`。
-- 签名密钥由维护者在本地保存。自行用新密钥构建的 APK 无法直接覆盖 Release 里的测试版。
-- 仓库提交包含维护脚本和界面源文件。APK 和小补丁位于 Release 附件，原始 OBB 和存档由使用者在本地保管。
+设置 `TLR_TEST_KEY_PASSWORD` 后，按 `Build-Tlr.ps1` 的参数传入上述工具和文件路径。不同签名的构建结果不能直接覆盖安装。
+
+## 日志
+
+连接手机并启用 USB debugging，在电脑运行 `Collect-TLR-Startup.cmd`，按提示打开游戏并在闪退后生成 `TLR-startup-log.txt`。日志可能包含设备及应用信息，分享前可自行检查。

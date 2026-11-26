@@ -10,12 +10,14 @@ import android.os.Looper;
 import android.text.SpannableString;
 import android.text.TextUtils;
 import android.text.style.ForegroundColorSpan;
+import android.text.style.StyleSpan;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
+import android.widget.EditText;
 import android.widget.Spinner;
 import android.widget.LinearLayout;
 import android.widget.ListPopupWindow;
@@ -28,6 +30,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.IntConsumer;
@@ -47,11 +50,15 @@ public final class ProficiencyPreview {
         android.graphics.drawable.Drawable menuBackground = menu.getBackground();
         OverlaySettings settings = new OverlaySettings(
                 context.getSharedPreferences("tlr_overlay_settings", Context.MODE_PRIVATE), rmsLoader);
-        insertCheatControls(menu, settings, rmsLoader);
+        LinearLayout cheatControls = insertCheatControls(menu, settings, rmsLoader);
         int count = menu.getChildCount();
         View[] original = new View[count];
         int[] visibility = new int[count];
         for (int i = 0; i < count; i++) original[i] = menu.getChildAt(i);
+        for (int i = 1; i < count - 1; i++) {
+            if (original[i].getClass() == View.class) original[i].setVisibility(View.GONE);
+        }
+        if (count > 3) original[2].setBackgroundColor(Color.rgb(28, 33, 43));
 
         LinearLayout tabs = new LinearLayout(context);
         tabs.setOrientation(LinearLayout.HORIZONTAL);
@@ -71,7 +78,7 @@ public final class ProficiencyPreview {
         proficiency.setVisibility(View.GONE);
         menu.addView(proficiency, menu.getChildCount() - 1, new LinearLayout.LayoutParams(-1, 0, 1));
 
-        EnemyPage enemy = new EnemyPage(context, settings);
+        EnemyPage enemy = new EnemyPage(context, settings, rmsLoader);
         enemy.setVisibility(View.GONE);
         menu.addView(enemy, menu.getChildCount() - 1, new LinearLayout.LayoutParams(-1, 0, 1));
         View speed = buildSpeedPage(context, settings);
@@ -85,15 +92,19 @@ public final class ProficiencyPreview {
         for (int i = 0; i < footer.getChildCount(); i++) footer.getChildAt(i).setVisibility(View.GONE);
         footer.setGravity(Gravity.CENTER_VERTICAL);
         footer.setPadding(dp(context, 8), dp(context, 2), dp(context, 8), dp(context, 3));
-        Button reset = footerButton(context, "Reset", Color.WHITE, Color.rgb(205, 111, 118));
-        Button title = footerButton(context, "Return to Title", Color.WHITE, Color.rgb(169, 27, 42));
-        Button hide = footerButton(context, "Hide", Color.WHITE, Color.rgb(65, 155, 210));
+        Button reset = footerButton(context, "Reset", Color.WHITE, Color.rgb(205, 100, 85));
+        Button title = footerButton(context, "Return to Title", Color.WHITE, Color.rgb(205, 100, 85));
+        Button hide = footerButton(context, "Hide", Color.WHITE, Color.rgb(56, 140, 195));
         footer.addView(reset, new LinearLayout.LayoutParams(-2, dp(context, 36)));
         footer.addView(new View(context), new LinearLayout.LayoutParams(0, 1, 1));
         footer.addView(title, new LinearLayout.LayoutParams(-2, dp(context, 36)));
         footer.addView(new View(context), new LinearLayout.LayoutParams(0, 1, 1));
         footer.addView(hide, new LinearLayout.LayoutParams(-2, dp(context, 36)));
-        hide.setOnClickListener(view -> menu.setVisibility(View.INVISIBLE));
+        hide.setOnClickListener(view -> {
+            View focused = menu.findFocus();
+            if (focused != null) focused.clearFocus();
+            menu.setVisibility(View.INVISIBLE);
+        });
         title.setOnClickListener(view -> confirmTitle(menu, settings));
         View[] current = {null};
         reset.setOnClickListener(view -> {
@@ -134,12 +145,27 @@ public final class ProficiencyPreview {
             reset.setEnabled(true);
             showPage(original, visibility, pages, 3);
         });
-        menuTab.setOnClickListener(view -> {
+        Runnable showCheats = () -> {
             menu.setBackground(menuBackground);
             current[0] = null;
             reset.setEnabled(true);
             showPage(original, visibility, pages, -1);
-        });
+        };
+        menuTab.setOnClickListener(view -> showCheats.run());
+        Runnable prepareMenu = () -> {
+            try {
+                if (!settings.isInBattle()) return;
+                showCheats.run();
+                for (android.view.ViewParent parent = cheatControls.getParent();
+                        parent instanceof View; parent = parent.getParent()) {
+                    if (parent instanceof ScrollView) ((ScrollView) parent).scrollTo(0, 0);
+                    if (parent == menu) break;
+                }
+            } catch (IOException | ReflectiveOperationException | RuntimeException | LinkageError failure) {
+                android.util.Log.w("TLRSettings", "Could not select battle opening page", failure);
+            }
+        };
+        menu.setTag(prepareMenu);
     }
 
     private static void confirmTitle(LinearLayout menu, OverlaySettings settings) {
@@ -186,7 +212,7 @@ public final class ProficiencyPreview {
         }
     }
 
-    private static void insertCheatControls(LinearLayout menu, OverlaySettings settings, ClassLoader loader) {
+    private static LinearLayout insertCheatControls(LinearLayout menu, OverlaySettings settings, ClassLoader loader) {
         Context context = menu.getContext();
         LinearLayout panel = new LinearLayout(context);
         panel.setOrientation(LinearLayout.VERTICAL);
@@ -228,21 +254,255 @@ public final class ProficiencyPreview {
         }
         TextView status = help(context, "");
         status.setVisibility(View.GONE);
+        new TeleportControls(panel, menu, settings, 0);
+        new TeleportControls(panel, menu, settings, 1);
         addSavedToggle(panel, settings, GameToggles.CRAFTING, "Craft Without Materials", status);
         addSavedToggle(panel, settings, GameToggles.ITEM_ARTS, "Keep Item Art Components", status);
+        addSavedToggle(panel, settings, GameToggles.PARTY_XP, "Growth XP ×500", status);
         panel.addView(status);
-        new TeleportControls(panel, settings, 0);
-        new TeleportControls(panel, settings, 1);
+        new InventoryControls(panel, menu, settings, loader);
+        return panel;
+    }
+
+    private static final class InventoryControls {
+        private static final long PAYLOAD = 0x7DFF90CL;
+        private static final long REQUEST = 0x7DFF910L;
+        private static final long REQUEST_FRAME = 0x7DFF914L;
+        private static final long FREE_MOVEMENT = 0x8884104L;
+        private static final long FIELD_FRAME = 0x8884108L;
+        private static final long ACKNOWLEDGEMENT = 0x8884130L;
+        private static final long RESULT = ACKNOWLEDGEMENT + 4;
+        private final Handler handler = new Handler(Looper.getMainLooper());
+        private final EnumMap<GameProficiency.InventoryCategory, List<GameProficiency.InventoryItem>> catalog =
+                new EnumMap<>(GameProficiency.InventoryCategory.class);
+        private final OverlaySettings settings;
+        private final ClassLoader loader;
+        private final Spinner items;
+        private final EditText quantity;
+        private final Button add;
+        private final TextView message;
+        private GameProficiency.InventoryCategory category;
+        private boolean pending;
+
+        InventoryControls(LinearLayout panel, View menu, OverlaySettings settings, ClassLoader loader) {
+            this.settings = settings;
+            this.loader = loader;
+            Context context = panel.getContext();
+            LinearLayout row = new LinearLayout(context);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            TextView title = label(context, "Add Item", 15);
+            title.setTextColor(ACCENT_TEXT);
+            title.setTypeface(null, Typeface.BOLD);
+            title.setPadding(0, 0, dp(context, 8), 0);
+            row.addView(title);
+            Spinner categories = new Spinner(context, Spinner.MODE_DROPDOWN);
+            List<GameProficiency.InventoryCategory> labels = new ArrayList<>();
+            java.util.Collections.addAll(labels, GameProficiency.InventoryCategory.values());
+            categories.setAdapter(options(context, labels));
+            TextView categoryMeasure = label(context, "", 12);
+            float categoryTextWidth = 0;
+            for (GameProficiency.InventoryCategory option : labels) {
+                categoryTextWidth = Math.max(categoryTextWidth, categoryMeasure.getPaint().measureText(option.toString()));
+            }
+            int categoryWidth = (int) Math.ceil(categoryTextWidth) + dp(context, 24);
+            categoryWidth = Math.min(categoryWidth, context.getResources().getDisplayMetrics().widthPixels * 3 / 10);
+            row.addView(categories, new LinearLayout.LayoutParams(categoryWidth, dp(context, 42)));
+            items = new Spinner(context, Spinner.MODE_DROPDOWN);
+            items.setAdapter(options(context, java.util.Collections.singletonList("Item")));
+            row.addView(items, new LinearLayout.LayoutParams(0, dp(context, 42), 1));
+            quantity = new EditText(context);
+            quantity.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+            quantity.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(2)});
+            quantity.setGravity(Gravity.CENTER);
+            quantity.setSingleLine();
+            quantity.setTextColor(Color.WHITE);
+            quantity.setTextSize(12);
+            quantity.setText("1");
+            quantity.setEnabled(false);
+            row.addView(quantity, new LinearLayout.LayoutParams(dp(context, 55), dp(context, 42)));
+            quantity.setOnClickListener(view -> {
+                ViewGroup.LayoutParams raw = menu.getLayoutParams();
+                if (!(raw instanceof android.view.WindowManager.LayoutParams)) return;
+                android.view.WindowManager.LayoutParams layout = (android.view.WindowManager.LayoutParams) raw;
+                layout.flags &= ~android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
+                android.view.WindowManager windows = (android.view.WindowManager) context.getSystemService(Context.WINDOW_SERVICE);
+                windows.updateViewLayout(menu, layout);
+                quantity.requestFocus();
+                quantity.post(() -> ((android.view.inputmethod.InputMethodManager)
+                        context.getSystemService(Context.INPUT_METHOD_SERVICE)).showSoftInput(
+                                quantity, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT));
+            });
+            quantity.setOnFocusChangeListener((view, focused) -> {
+                if (focused) return;
+                ViewGroup.LayoutParams raw = menu.getLayoutParams();
+                if (!(raw instanceof android.view.WindowManager.LayoutParams) || menu.getParent() == null) return;
+                android.view.WindowManager.LayoutParams layout = (android.view.WindowManager.LayoutParams) raw;
+                layout.flags |= android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE;
+                ((android.view.WindowManager) context.getSystemService(Context.WINDOW_SERVICE)).updateViewLayout(menu, layout);
+            });
+            add = button(context, "Add");
+            add.setEnabled(false);
+            row.addView(add, new LinearLayout.LayoutParams(-2, dp(context, 42)));
+            panel.addView(row, new LinearLayout.LayoutParams(-1, -2));
+            message = help(context, "Add items while freely exploring.");
+            panel.addView(message);
+            categories.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+                @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                    select(labels.get(position));
+                }
+
+                @Override public void onNothingSelected(AdapterView<?> parent) { select(null); }
+            });
+            add.setOnClickListener(view -> submit());
+        }
+
+        private static <T> ArrayAdapter<T> options(Context context, List<T> values) {
+            ArrayAdapter<T> adapter = new ArrayAdapter<T>(context, android.R.layout.simple_spinner_item, values) {
+                @Override public View getView(int position, View convertView, ViewGroup parent) {
+                    TextView view = (TextView) super.getView(position, convertView, parent);
+                    view.setSingleLine(true);
+                    view.setEllipsize(TextUtils.TruncateAt.END);
+                    view.setTextColor(Color.WHITE);
+                    view.setTextSize(12);
+                    return view;
+                }
+            };
+            adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+            return adapter;
+        }
+
+        private void select(GameProficiency.InventoryCategory choice) {
+            category = choice;
+            quantity.setText(choice == null || choice.singleItem() ? "1" : "99");
+            quantity.setEnabled(choice != null && !choice.singleItem());
+            add.setEnabled(false);
+            if (choice == null) {
+                items.setAdapter(options(items.getContext(), java.util.Collections.singletonList("Item")));
+                return;
+            }
+            List<GameProficiency.InventoryItem> cached = catalog.get(choice);
+            if (cached != null) {
+                showItems(cached);
+                return;
+            }
+            items.setAdapter(options(items.getContext(), java.util.Collections.singletonList("Loading…")));
+            new Thread(() -> {
+                try {
+                    List<GameProficiency.InventoryItem> result = GameProficiency.inventoryItems(loader, choice);
+                    handler.post(() -> {
+                        catalog.put(choice, result);
+                        if (category == choice) showItems(result);
+                    });
+                } catch (IOException | ReflectiveOperationException | RuntimeException | LinkageError failure) {
+                    handler.post(() -> {
+                        if (category != choice) return;
+                        items.setAdapter(options(items.getContext(), java.util.Collections.singletonList("Unavailable")));
+                        if (!pending) message.setText("Enter a map and reselect the category.");
+                    });
+                }
+            }, "tlr-inventory-catalog").start();
+        }
+
+        private void showItems(List<GameProficiency.InventoryItem> values) {
+            items.setAdapter(options(items.getContext(), values));
+            if (!pending) message.setText(values.isEmpty() ? "No items found." : "Add items while freely exploring.");
+            updateButton();
+        }
+
+        private void updateButton() {
+            add.setEnabled(!pending && items.getSelectedItem() instanceof GameProficiency.InventoryItem);
+        }
+
+        private int read(long address) throws IOException, ReflectiveOperationException {
+            return ByteBuffer.wrap(settings.readBytes(address)).order(ByteOrder.LITTLE_ENDIAN).getInt();
+        }
+
+        private void write(long address, int value) throws IOException, ReflectiveOperationException {
+            settings.writeBytes(address, ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(value).array());
+        }
+
+        private void submit() {
+            quantity.clearFocus();
+            Object selected = items.getSelectedItem();
+            if (pending || category == null || !(selected instanceof GameProficiency.InventoryItem)) return;
+            int amount;
+            try {
+                amount = category.singleItem() ? 1 : Integer.parseInt(quantity.getText().toString());
+            } catch (NumberFormatException ignored) {
+                amount = 0;
+            }
+            if (amount < 1 || amount > 99) {
+                message.setText("Enter a quantity from 1 to 99.");
+                return;
+            }
+            GameProficiency.InventoryItem item = (GameProficiency.InventoryItem) selected;
+            final int requestedAmount = amount;
+            try {
+                int frame = read(FIELD_FRAME);
+                pending = true;
+                updateButton();
+                handler.postDelayed(() -> send(item, requestedAmount, frame), 120);
+            } catch (IOException | ReflectiveOperationException | RuntimeException | LinkageError failure) {
+                message.setText("Could not read the current field state.");
+            }
+        }
+
+        private void send(GameProficiency.InventoryItem item, int amount, int oldFrame) {
+            try {
+                int frame = read(FIELD_FRAME);
+                int previous = read(REQUEST);
+                if (frame != oldFrame && read(FREE_MOVEMENT) != 0
+                        && previous == read(ACKNOWLEDGEMENT) && !settings.isInBattle()) {
+                    write(PAYLOAD, item.key << 8 | amount);
+                    write(REQUEST_FRAME, frame);
+                    write(REQUEST, previous + 1);
+                    message.setText("Adding " + item.name + "…");
+                    poll(previous + 1, item.name, 20);
+                    return;
+                }
+                message.setText("Add items while freely exploring.");
+            } catch (IOException | ReflectiveOperationException | RuntimeException | LinkageError failure) {
+                message.setText("Could not send the item request. Check inventory before retrying.");
+            }
+            pending = false;
+            updateButton();
+        }
+
+        private void poll(int request, String item, int remaining) {
+            handler.postDelayed(() -> {
+                try {
+                    if (read(ACKNOWLEDGEMENT) == request) {
+                        int count = read(RESULT);
+                        if (count > 0) message.setText("Added " + count + " × " + item + ".");
+                        else if (count >= -1) message.setText("Inventory limit reached.");
+                        else if (count == -3) message.setText("Add items while freely exploring.");
+                        else message.setText("The game rejected this item.");
+                    } else if (remaining > 0) {
+                        poll(request, item, remaining - 1);
+                        return;
+                    } else {
+                        message.setText("Request pending. Check inventory after resuming exploration.");
+                    }
+                } catch (IOException | ReflectiveOperationException | RuntimeException | LinkageError failure) {
+                    message.setText("Could not confirm the item request. Check inventory.");
+                }
+                pending = false;
+                updateButton();
+            }, 100);
+        }
     }
 
     private static final class TeleportControls {
-        private static final long MAILBOX = 0x8883260L;
+        private static final long MAILBOX = 0x8884000L;
         private static final long COMMAND = 0x7DFF900L;
         private static final int ACKNOWLEDGED = 56;
         private static final int CAPTURE = 1;
         private static final int RETURN = 2;
         private static final int CLEAR = 3;
         private final OverlaySettings settings;
+        private final View menu;
+        private final android.content.SharedPreferences positionPreferences;
+        private final String positionKey;
         private final long slot;
         private final long commandAddress;
         private final Handler handler = new Handler(Looper.getMainLooper());
@@ -258,9 +518,13 @@ public final class ProficiencyPreview {
         private int request;
         private int command;
         private int checksRemaining;
+        private boolean hideOnLaunch;
 
-        TeleportControls(LinearLayout panel, OverlaySettings settings, int index) {
+        TeleportControls(LinearLayout panel, View menu, OverlaySettings settings, int index) {
             this.settings = settings;
+            this.menu = menu;
+            positionPreferences = panel.getContext().getSharedPreferences("tlr_saved_positions", Context.MODE_PRIVATE);
+            positionKey = "position_" + index;
             slot = MAILBOX + index * 0x80L;
             commandAddress = COMMAND + index * 4L;
             Context context = panel.getContext();
@@ -321,8 +585,35 @@ public final class ProficiencyPreview {
 
         private void refreshAvailability() {
             boolean visible = capture.isShown();
+            if (saved == null && !pending && positionPreferences.contains(positionKey)) restoreSavedPosition();
             restore.setEnabled(visible && canReturn());
             handler.postDelayed(availability, visible ? 300 : 900);
+        }
+
+        private void restoreSavedPosition() {
+            try {
+                byte[] bytes = android.util.Base64.decode(positionPreferences.getString(positionKey, ""), android.util.Base64.NO_WRAP);
+                if (bytes.length != 48) throw new IllegalArgumentException("Invalid saved position");
+                ByteBuffer data = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
+                String name = new String(bytes, 0, 16, StandardCharsets.UTF_16LE);
+                if (!name.matches("[A-Z0-9]{3}_[A-Z0-9]{4}")) throw new IllegalArgumentException("Invalid map");
+                for (int offset = 24; offset < 48; offset += 4)
+                    if (!Float.isFinite(data.getFloat(offset))) throw new IllegalArgumentException("Invalid coordinates");
+                if (read(52) == 1 || read(52) == 2) return;
+                settings.writeBytes(slot + 68, new byte[4]);
+                for (int offset = 0; offset < 48; offset += 4)
+                    settings.writeBytes(slot + offset, java.util.Arrays.copyOfRange(bytes, offset, offset + 4));
+                settings.writeBytes(slot + 68, ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(1).array());
+                saved = String.format(Locale.US, "%s (%.0f, %.0f, %.0f)", name,
+                        data.getFloat(24), data.getFloat(28), data.getFloat(32));
+                coordinates.setText(saved);
+                capture.setChecked(true);
+            } catch (IllegalArgumentException failure) {
+                positionPreferences.edit().remove(positionKey).apply();
+                showError("Saved position data is invalid.");
+            } catch (IOException | ReflectiveOperationException | RuntimeException | LinkageError failure) {
+                android.util.Log.w("TLRSettings", "Waiting to restore saved position", failure);
+            }
         }
 
         private void showError(String message) {
@@ -351,15 +642,17 @@ public final class ProficiencyPreview {
                 writeCommand(action);
                 request = action;
                 pending = action != CLEAR;
+                hideOnLaunch = action == RETURN;
                 status.setVisibility(View.GONE);
                 if (action == CLEAR) {
+                    positionPreferences.edit().remove(positionKey).apply();
                     saved = null;
                     coordinates.setText("");
                     return;
                 }
-                checksRemaining = action == CAPTURE ? 20 : 180;
+                checksRemaining = action == CAPTURE ? 20 : 900;
                 if (action == CAPTURE) coordinates.setText("…");
-                handler.postDelayed(check, 500);
+                handler.postDelayed(check, action == RETURN ? 100 : 500);
             } catch (IOException | ReflectiveOperationException | RuntimeException | LinkageError failure) {
                 fail("Could not contact the game to change the saved position.");
             }
@@ -385,11 +678,21 @@ public final class ProficiencyPreview {
                             return;
                         }
                         saved = String.format(Locale.US, "%s (%.0f, %.0f, %.0f)", name, x, y, z);
+                        ByteBuffer position = ByteBuffer.allocate(48).order(ByteOrder.LITTLE_ENDIAN);
+                        for (int offset = 0; offset < 48; offset += 4) position.putInt(read(offset));
+                        if (!positionPreferences.edit().putString(positionKey,
+                                android.util.Base64.encodeToString(position.array(), android.util.Base64.NO_WRAP)).commit()) {
+                            showError("Could not save this position for the next launch.");
+                        }
                         coordinates.setText(saved);
                         pending = false;
                         return;
                     }
                     int phase = read(52);
+                    if (hideOnLaunch && (phase == 2 || phase == 3)) {
+                        hideOnLaunch = false;
+                        menu.setVisibility(View.INVISIBLE);
+                    }
                     if (phase == 3 || phase == 4) {
                         pending = false;
                         if (phase == 4) showError("Teleport is unavailable here.");
@@ -397,7 +700,7 @@ public final class ProficiencyPreview {
                     }
                 }
                 if (--checksRemaining > 0) {
-                    handler.postDelayed(check, 500);
+                    handler.postDelayed(check, request == RETURN ? 100 : 500);
                 } else {
                     writeCommand(CLEAR);
                     fail("Timed out waiting for the game. Record the position again.");
@@ -535,7 +838,7 @@ public final class ProficiencyPreview {
         private EncounterCatalog.Option applied = EncounterCatalog.NONE;
         private int category = EncounterCatalog.REGULAR;
 
-        EnemyPage(Context context, OverlaySettings settings) {
+        EnemyPage(Context context, OverlaySettings settings, ClassLoader loader) {
             super(context);
             this.settings = settings;
             setOrientation(VERTICAL);
@@ -547,9 +850,10 @@ public final class ProficiencyPreview {
             multipliers = new LinearLayout(context);
             multipliers.setOrientation(VERTICAL);
             multipliers.setPadding(padding, padding, padding, padding);
-            addEnemySlider(multipliers, settings, Setting.ENEMY_HP, "Enemy HP", 100);
-            addEnemySlider(multipliers, settings, Setting.ENEMY_ATTACK, "Enemy Attack Damage", 50);
-            multipliers.addView(help(context, "Takes effect from the next battle. Resets to 1.0x on restart."));
+            ScrollView health = enemyHealthView(context, settings, loader);
+            addEnemySlider(multipliers, settings, Setting.ENEMY_HP, "Enemy HP", 100, health);
+            addEnemySlider(multipliers, settings, Setting.ENEMY_ATTACK, "Enemy Attack Damage", 50, null);
+            multipliers.addView(help(context, "HP applies next battle. Attack damage applies to subsequent hits. Both reset on restart."));
             header.addView(multipliers);
             header.addView(heading(context, "Encounter Replacement"));
             LinearLayout selectors = new LinearLayout(context);
@@ -701,9 +1005,9 @@ public final class ProficiencyPreview {
         private final LinearLayout body;
         private final LinearLayout details;
         private final LinearLayout combatArts;
-        private final TextView awakening;
         private final ScrollView classScroll;
         private final LinearLayout classDetails;
+        private final TextView battleEffects;
 
         ProficiencyPage(Context context, ClassLoader loader) {
             super(context);
@@ -722,10 +1026,6 @@ public final class ProficiencyPreview {
             selector.setEnabled(false);
             refresh = button(context, "Refresh");
             controls.addView(selector, new LinearLayout.LayoutParams(dp(context, 144), -2));
-            awakening = label(context, "", 12);
-            awakening.setTextColor(ACCENT_TEXT);
-            awakening.setSingleLine(true);
-            controls.addView(awakening, new LinearLayout.LayoutParams(-2, -2));
             classScroll = new ScrollView(context);
             classScroll.setContentDescription("Class and class bonuses");
             classScroll.setScrollbarFadingEnabled(false);
@@ -733,9 +1033,18 @@ public final class ProficiencyPreview {
             classDetails.setOrientation(VERTICAL);
             classDetails.setPadding(0, 0, dp(context, 8), 0);
             classScroll.addView(classDetails, new ScrollView.LayoutParams(-1, -2));
-            LinearLayout.LayoutParams classColumn = new LinearLayout.LayoutParams(0, dp(context, 40), 1);
+            int columnHeight = dp(context, 56);
+            LinearLayout.LayoutParams classColumn = new LinearLayout.LayoutParams(0, columnHeight, 1);
             classColumn.leftMargin = dp(context, 16);
             controls.addView(classScroll, classColumn);
+            ScrollView battleScroll = new ScrollView(context);
+            battleScroll.setContentDescription("Battle effects");
+            battleEffects = label(context, "", 12);
+            battleEffects.setPadding(0, 0, dp(context, 8), 0);
+            battleScroll.addView(battleEffects, new ScrollView.LayoutParams(-1, -2));
+            LinearLayout.LayoutParams battleColumn = new LinearLayout.LayoutParams(0, columnHeight, 1);
+            battleColumn.leftMargin = dp(context, 12);
+            controls.addView(battleScroll, battleColumn);
             refresh.setPadding(0, 0, 0, 0);
             LinearLayout.LayoutParams refreshColumn = new LinearLayout.LayoutParams(dp(context, 90), -2);
             refreshColumn.leftMargin = dp(context, 4);
@@ -743,7 +1052,6 @@ public final class ProficiencyPreview {
             addView(controls);
             status = label(context, "", 12);
             addView(status);
-            awakening.setVisibility(GONE);
 
             body = new LinearLayout(context);
             body.setOrientation(HORIZONTAL);
@@ -758,7 +1066,14 @@ public final class ProficiencyPreview {
             combatArts.setPadding(dp(context, 6), 0, dp(context, 4), 0);
             combatScroll.addView(combatArts, new ScrollView.LayoutParams(-1, -2));
             body.addView(combatScroll, new LinearLayout.LayoutParams(0, -1, 1));
-            addView(body, new LinearLayout.LayoutParams(-1, 0, 1));
+            View divider = new View(context);
+            divider.setBackgroundColor(Color.rgb(75, 78, 82));
+            LinearLayout.LayoutParams dividerLayout = new LinearLayout.LayoutParams(-1, dp(context, 1));
+            dividerLayout.topMargin = dp(context, 4);
+            addView(divider, dividerLayout);
+            LinearLayout.LayoutParams bodyLayout = new LinearLayout.LayoutParams(-1, 0, 1);
+            bodyLayout.topMargin = dp(context, 4);
+            addView(body, bodyLayout);
             body.setVisibility(GONE);
 
             selector.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
@@ -768,11 +1083,22 @@ public final class ProficiencyPreview {
                 @Override public void onNothingSelected(AdapterView<?> parent) {
                     details.removeAllViews();
                     combatArts.removeAllViews();
-                    awakening.setVisibility(GONE);
                     classDetails.removeAllViews();
+                    battleEffects.setText("");
                 }
             });
             refresh.setOnClickListener(view -> refresh());
+            Handler handler = new Handler(Looper.getMainLooper());
+            Runnable updateEffects = new Runnable() {
+                @Override public void run() {
+                    if (battleEffects.isShown()) showBattleEffects();
+                    handler.postDelayed(this, 750);
+                }
+            };
+            addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+                @Override public void onViewAttachedToWindow(View view) { handler.post(updateEffects); }
+                @Override public void onViewDetachedFromWindow(View view) { handler.removeCallbacks(updateEffects); }
+            });
         }
 
         void refresh() {
@@ -784,8 +1110,8 @@ public final class ProficiencyPreview {
             selector.setEnabled(false);
             status.setVisibility(VISIBLE);
             status.setText("Loading party…");
-            awakening.setVisibility(GONE);
             classDetails.removeAllViews();
+            battleEffects.setText("");
             body.setVisibility(GONE);
             new Thread(() -> {
                 try {
@@ -810,7 +1136,8 @@ public final class ProficiencyPreview {
                 return;
             }
             selector.setAdapter(spinnerOptions(getContext(), members));
-            TextView measure = label(getContext(), "", 12);
+            TextView measure = label(getContext(), "", 13);
+            measure.setTypeface(null, Typeface.BOLD);
             int nameWidth = dp(getContext(), 144);
             for (GameProficiency.Member member : members) {
                 int needed = dp(getContext(), 28) + (int) Math.ceil(measure.getPaint().measureText(member.name));
@@ -834,22 +1161,19 @@ public final class ProficiencyPreview {
         }
 
         private void showMember(GameProficiency.Member member) {
-            awakening.setText("Awakened: " + member.awakening);
-            awakening.setVisibility(VISIBLE);
             Context context = getContext();
             classDetails.removeAllViews();
-            TextView className = label(context, member.job == null ? "—" : member.job.name, 13);
+            TextView className = label(context, member.job == null ? "—" : member.job.name, 12);
             className.setGravity(Gravity.CENTER_VERTICAL);
             className.setMaxLines(2);
             className.setEllipsize(TextUtils.TruncateAt.END);
-            className.setTypeface(null, Typeface.BOLD);
-            classDetails.addView(className, new LinearLayout.LayoutParams(-1, dp(context, 40)));
+            className.setTypeface(null, Typeface.NORMAL);
+            classDetails.addView(className, new LinearLayout.LayoutParams(-1, -2));
             if (member.job != null) {
                 for (String bonus : member.job.bonuses) {
                     TextView line = label(context, bonus, 12);
                     line.setTextColor(MUTED_TEXT);
                     line.setGravity(Gravity.CENTER_VERTICAL);
-                    line.setMinHeight(dp(context, 32));
                     classDetails.addView(line, new LinearLayout.LayoutParams(-1, -2));
                 }
             }
@@ -858,6 +1182,21 @@ public final class ProficiencyPreview {
             render(details, combatArts, member);
             scroll.scrollTo(0, 0);
             combatScroll.scrollTo(0, 0);
+            ((ScrollView) battleEffects.getParent()).scrollTo(0, 0);
+            showBattleEffects();
+        }
+
+        private void showBattleEffects() {
+            Object selected = selector.getSelectedItem();
+            if (!(selected instanceof GameProficiency.Member) || !selector.isEnabled()) return;
+            String text;
+            try {
+                List<String> effects = GameProficiency.battleStatuses(loader, ((GameProficiency.Member) selected).id);
+                text = effects.isEmpty() ? "Outside battle" : TextUtils.join("\n", effects);
+            } catch (IOException | ReflectiveOperationException | RuntimeException | LinkageError failure) {
+                text = "Battle effects unavailable";
+            }
+            if (!text.contentEquals(battleEffects.getText())) battleEffects.setText(text);
         }
     }
 
@@ -969,8 +1308,78 @@ public final class ProficiencyPreview {
     }
 
 
+    private static ScrollView enemyHealthView(Context context, OverlaySettings settings, ClassLoader loader) {
+        int rowHeight = dp(context, 26);
+        ScrollView viewport = new ScrollView(context);
+        LinearLayout list = new LinearLayout(context);
+        list.setOrientation(LinearLayout.VERTICAL);
+        viewport.addView(list, new ScrollView.LayoutParams(-1, -2));
+        Handler handler = new Handler(Looper.getMainLooper());
+        Runnable snap = () -> viewport.scrollTo(0, Math.round((float) viewport.getScrollY() / rowHeight) * rowHeight);
+        viewport.setOnTouchListener((view, event) -> {
+            if (list.getChildCount() > 1 && event.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) {
+                viewport.getParent().requestDisallowInterceptTouchEvent(true);
+                handler.removeCallbacks(snap);
+            }
+            return false;
+        });
+        int[] lastY = {0};
+        android.view.ViewTreeObserver.OnScrollChangedListener snapRows = () -> {
+            int y = viewport.getScrollY();
+            if (lastY[0] == y) return;
+            lastY[0] = y;
+            handler.removeCallbacks(snap);
+            handler.postDelayed(snap, 160);
+        };
+        Runnable poll = new Runnable() {
+            @Override public void run() {
+                if (viewport.isShown()) {
+                    List<String> rows;
+                    try {
+                        rows = settings.isInBattle() ? GameProficiency.enemyHealth(loader)
+                                : java.util.Collections.singletonList("—");
+                        if (rows.isEmpty()) rows = java.util.Collections.singletonList("Waiting for enemies…");
+                    } catch (IOException | ReflectiveOperationException | RuntimeException | LinkageError failure) {
+                        rows = java.util.Collections.singletonList("HP unavailable");
+                    }
+                    while (list.getChildCount() > rows.size()) list.removeViewAt(list.getChildCount() - 1);
+                    while (list.getChildCount() < rows.size()) {
+                        TextView row = label(context, "", 12);
+                        row.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+                        row.setSingleLine(true);
+                        row.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+                        row.setPadding(0, 0, dp(context, 16), 0);
+                        list.addView(row, new LinearLayout.LayoutParams(-1, rowHeight));
+                    }
+                    for (int i = 0; i < rows.size(); i++) {
+                        TextView row = (TextView) list.getChildAt(i);
+                        if (!rows.get(i).contentEquals(row.getText())) row.setText(rows.get(i));
+                    }
+                    viewport.setVerticalScrollBarEnabled(rows.size() > 1);
+                    if (rows.size() == 1) viewport.scrollTo(0, 0);
+                }
+                handler.postDelayed(this, 750);
+            }
+        };
+        viewport.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View view) {
+                viewport.getViewTreeObserver().addOnScrollChangedListener(snapRows);
+                handler.post(poll);
+            }
+            @Override public void onViewDetachedFromWindow(View view) {
+                viewport.getViewTreeObserver().removeOnScrollChangedListener(snapRows);
+                handler.removeCallbacks(poll);
+                handler.removeCallbacks(snap);
+            }
+        });
+        LinearLayout.LayoutParams bounds = new LinearLayout.LayoutParams(0, rowHeight, 1);
+        bounds.leftMargin = dp(context, 32);
+        viewport.setLayoutParams(bounds);
+        return viewport;
+    }
+
     private static void addEnemySlider(LinearLayout panel, OverlaySettings settings, Setting setting,
-            String title, int maxTenths) {
+            String title, int maxTenths, View liveHealth) {
         Context context = panel.getContext();
         int current = settings.current(setting);
         TextView multiplier = heading(context, title + "   " + scale(current) + "x");
@@ -986,7 +1395,7 @@ public final class ProficiencyPreview {
 
         IntConsumer apply = next -> {
             try {
-                if (settings.isInBattle()) {
+                if (setting == Setting.ENEMY_HP && settings.isInBattle()) {
                     status.setText("Return to the field to change the multiplier.");
                     status.setVisibility(View.VISIBLE);
                 } else {
@@ -1009,7 +1418,15 @@ public final class ProficiencyPreview {
             @Override public void onStopTrackingTouch(SeekBar bar) {}
         });
         reset.setOnClickListener(view -> apply.accept(setting.defaultValue));
-        panel.addView(multiplier);
+        if (liveHealth == null) {
+            panel.addView(multiplier);
+        } else {
+            LinearLayout row = new LinearLayout(context);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.addView(multiplier);
+            row.addView(liveHealth);
+            panel.addView(row, new LinearLayout.LayoutParams(-1, -2));
+        }
         panel.addView(slider, new LinearLayout.LayoutParams(-1, -2));
         panel.addView(reset);
         panel.addView(status);
@@ -1109,9 +1526,10 @@ public final class ProficiencyPreview {
             @Override public View getView(int position, View convertView, ViewGroup parent) {
                 TextView text = (TextView) super.getView(position, convertView, parent);
                 text.setText(getItem(position).name);
+                text.setTypeface(null, Typeface.BOLD);
                 text.setPadding(0, 0, 0, 0);
                 text.setTextColor(Color.WHITE);
-                text.setTextSize(12);
+                text.setTextSize(13);
                 text.setSingleLine(true);
                 text.setEllipsize(TextUtils.TruncateAt.END);
                 return text;
@@ -1119,7 +1537,11 @@ public final class ProficiencyPreview {
 
             @Override public View getDropDownView(int position, View convertView, ViewGroup parent) {
                 TextView text = (TextView) super.getDropDownView(position, convertView, parent);
-                text.setTextSize(12);
+                GameProficiency.Member member = getItem(position);
+                SpannableString detail = new SpannableString(member.name + "  ·  Awakened: " + member.awakening);
+                detail.setSpan(new StyleSpan(Typeface.BOLD), 0, member.name.length(), 0);
+                text.setText(detail);
+                text.setTextSize(13);
                 return text;
             }
         };

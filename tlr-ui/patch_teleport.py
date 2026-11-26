@@ -5,7 +5,7 @@ import struct
 from keystone import Ks, KS_ARCH_ARM64, KS_MODE_LITTLE_ENDIAN
 
 KICK_JUMP = 0x5768FD8
-MAILBOX = 0x8883260
+MAILBOX = 0x8884000
 
 SET_POSITION = 0x575A534
 CODE = 0x7DFF300
@@ -147,9 +147,9 @@ def patch(data):
     for pos in range(phoff, phoff + phsize * phnum, phsize):
         entry = struct.unpack_from('<II6Q', data, pos)
         if entry[:4] == (1, 6, 0x7E0F000, 0x7E0F000):
-            if entry[6] != 0xA74258 or entry[3] + entry[6] != MAILBOX - 8:
+            if entry[6] != 0xA74258 or entry[3] + entry[6] != 0x8883258:
                 raise ValueError('Unexpected game memory layout')
-            struct.pack_into('<Q', data, pos + 40, entry[6] + 0x200)
+            struct.pack_into('<Q', data, pos + 40, MAILBOX + 0x200 - entry[3])
             break
     else:
         raise ValueError('Missing writable game segment')
@@ -168,6 +168,34 @@ def patch(data):
 
     put(ARRIVAL, DISPATCH, GUARD)
     put(DISPATCH, TICK, FLOW)
+    put(0x7dff500, TICK, f'''
+        stp x0, x1, [sp, #-64]!
+        stp x2, x8, [sp, #16]
+        stp x9, x30, [sp, #32]
+        adrp x9, #0x857d000
+        ldr w8, [x9, #0xbf0]
+        cbnz w8, ready
+        adrp x0, {MAILBOX:#x}
+        mov x1, #0x1000
+        mov x2, #3
+        mov x8, #226
+        svc #0
+        cbnz x0, failed
+        adrp x9, #0x857d000
+        mov w8, #1
+        str w8, [x9, #0xbf0]
+        ready:
+        ldp x9, x30, [sp, #32]
+        ldp x2, x8, [sp, #16]
+        ldp x0, x1, [sp], #64
+        b {TICK:#x}
+        failed:
+        ldp x9, x30, [sp, #32]
+        ldp x2, x8, [sp, #16]
+        ldp x0, x1, [sp], #64
+        ldr w8, [x19, #0x24c]
+        ret
+    ''')
     put(TICK, MAP_POLL, f'''
         stp x20, x30, [sp, #-16]!
         adrp x20, {MAILBOX & ~0xfff:#x}
@@ -515,7 +543,7 @@ def patch(data):
         done:
         ret
     ''')
-    redirect(TICK_HOOK, '684e42b9', TICK)
+    redirect(TICK_HOOK, '684e42b9', 0x7dff500)
     redirect(COMMIT_HOOK, '707c0094', COMMIT)
     # PlayerMove reaches this instruction after both native movement checks pass.
     redirect(MOVEMENT_HOOK, 'e00313aa', MOVEMENT)

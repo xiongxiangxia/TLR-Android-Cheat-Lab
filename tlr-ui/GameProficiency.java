@@ -59,6 +59,184 @@ final class GameProficiency {
 
     private GameProficiency() {}
 
+    enum InventoryCategory {
+        WEAPONS("Weapons", 127, 128, 1515, 37, 1393, 34),
+        SHIELDS("Shields", 127, 128, 1515, 37, 1393, 34),
+        ACCESSORIES("Accessories", 127, 128, 1515, 37, 1393, 34),
+        CONSUMABLES("Consumables", 137, 28, 60, 45, 61, 21),
+        MATERIALS("Materials", 138, 28, 833, 46, 834, 22),
+        CAPTURED("Captured Monsters", 139, 64, 394, 47, 395, 21),
+        MAPS("Maps", 136, 40, 418, 44, 419, 21),
+        WEEKLY("Weekly", 136, 40, 418, 44, 419, 21),
+        DAILY("Daily", 136, 40, 418, 44, 419, 21);
+
+        final String label;
+        final int table, width, rows, words, wordRows, hiddenOffset;
+
+        InventoryCategory(String label, int table, int width, int rows, int words, int wordRows, int hiddenOffset) {
+            this.label = label;
+            this.table = table;
+            this.width = width;
+            this.rows = rows;
+            this.words = words;
+            this.wordRows = wordRows;
+            this.hiddenOffset = hiddenOffset;
+        }
+
+        boolean equipment() { return table == 127; }
+        boolean singleItem() { return equipment() || table == 136; }
+        @Override public String toString() { return label; }
+    }
+
+    static final class InventoryItem {
+        final int key;
+        final String name;
+
+        InventoryItem(int key, String name) {
+            this.key = key;
+            this.name = name;
+        }
+
+        @Override public String toString() { return name; }
+    }
+
+    static List<InventoryItem> inventoryItems(ClassLoader loader, InventoryCategory category)
+            throws IOException, ReflectiveOperationException {
+        try (Memory memory = new Memory(loader)) {
+            long plan = memory.plan();
+            ByteBuffer descriptors = memory.read(memory.pointer(plan + 0x28), (category.table + 1) * 64);
+            ByteBuffer strings = memory.read(plan + 0x38, 12);
+            ByteBuffer rows = sheet(memory, descriptors, category.table, category.width, category.rows);
+            ByteBuffer words = sheet(memory, descriptors, category.words, 20, category.wordRows);
+            ByteBuffer equipmentCategories = category.equipment() ? sheet(memory, descriptors, 126, 32, 160) : null;
+            List<InventoryItem> items = new ArrayList<>();
+            for (int i = category.equipment() ? 1 : 0; i < category.rows; i++) {
+                int row = i * category.width;
+                if (category.table == 136) {
+                    boolean allowed = category == InventoryCategory.MAPS ? i >= 111 && i <= 164
+                            : category == InventoryCategory.WEEKLY ? i >= 226 && i <= 255
+                            : i >= 256 && i <= 285;
+                    if (!allowed) continue;
+                } else if (rows.get(row + category.hiddenOffset) != 0) continue;
+                if (equipmentCategories != null) {
+                    int group = rows.getShort(row + 36);
+                    if (group < 0 || group >= 160) continue;
+                    int type = equipmentCategories.getShort(group * 32 + 4);
+                    boolean matches = category == InventoryCategory.WEAPONS ? type >= 0 && type <= 2
+                            : type == (category == InventoryCategory.SHIELDS ? 3 : 4);
+                    if (!matches) continue;
+                }
+                String name = readWord(memory, words, strings.getLong(0), strings.getInt(8), rows.getShort(row));
+                if (!name.isEmpty() && !"/".equals(name) && !"Dummy".equalsIgnoreCase(name)) {
+                    items.add(new InventoryItem(category.table << 16 | i, name));
+                }
+            }
+            items.sort((left, right) -> left.name.compareToIgnoreCase(right.name));
+            return items;
+        }
+    }
+
+    static List<String> battleStatuses(ClassLoader loader, int memberId)
+            throws IOException, ReflectiveOperationException {
+        try (Memory memory = new Memory(loader)) {
+            List<String> statuses = new ArrayList<>();
+            long state = memory.base + OverlaySettings.IN_BATTLE;
+            if (memory.read(state, 4).getInt() == 0) return statuses;
+            long plan = memory.plan();
+            long sheets = memory.pointer(plan + 0x28);
+            ByteBuffer descriptors = memory.read(sheets, 239 * 64);
+            int unitWidth = descriptors.getInt(238 * 64 + 8);
+            int unitCount = descriptors.getInt(238 * 64 + 12);
+            long unitTable = descriptors.getLong(238 * 64 + 0x30);
+            if (unitWidth < 0x248 || unitWidth > 4096 || unitCount < 40)
+                throw new IOException("Invalid battle unit table");
+            ByteBuffer units = memory.read(unitTable, 40 * unitWidth);
+            int battleSlot = -1;
+            for (int i = 0; i < 40; i++) {
+                int row = i * unitWidth;
+                if (units.get(row) != 0 && (units.get(row + 1) & 1) != 0
+                        && units.getShort(row + 10) == memberId) {
+                    battleSlot = i;
+                    break;
+                }
+            }
+            if (battleSlot < 0) return java.util.Collections.singletonList("Not in this battle");
+            ByteBuffer strings = memory.read(plan + 0x38, 12);
+            ByteBuffer words = sheet(memory, descriptors, 34, 20, 129);
+            ByteBuffer unitLabels = sheet(memory, descriptors, 87, 80, 64);
+            readStatuses(memory, statuses, units, battleSlot * unitWidth + 0x1c0, unitLabels, words, strings, "");
+            int unionDescriptor = 236 * 64;
+            int unionWidth = descriptors.getInt(unionDescriptor + 8);
+            int union = battleSlot / 5;
+            if (unionWidth < 0x20c || unionWidth > 4096 || union >= descriptors.getInt(unionDescriptor + 12))
+                throw new IOException("Invalid battle union table");
+            ByteBuffer unionStatus = memory.read(descriptors.getLong(unionDescriptor + 0x30)
+                    + (long) union * unionWidth + 0x184, 136);
+            ByteBuffer unionLabels = sheet(memory, descriptors, 85, 80, 64);
+            readStatuses(memory, statuses, unionStatus, 0, unionLabels, words, strings, " (Union)");
+            if (memory.read(state, 4).getInt() == 0) return java.util.Collections.emptyList();
+            if (statuses.isEmpty()) statuses.add("No active effects");
+            return statuses;
+        }
+    }
+
+    private static void readStatuses(Reader memory, List<String> result, ByteBuffer state, int row,
+            ByteBuffer labels, ByteBuffer words, ByteBuffer strings, String suffix)
+            throws IOException, ReflectiveOperationException {
+        long active = state.getLong(row);
+        for (int i = 1; i < 64; i++) {
+            if ((active & (1L << i)) == 0) continue;
+            String name = readWord(memory, words, strings.getLong(0), strings.getInt(8), labels.getShort(i * 80));
+            name = name.replaceAll("\\uE01B.{0,2}|[\\uE000-\\uF8FF]", "").trim();
+            if (name.isEmpty() || "None".equals(name) || "/".equals(name)) continue;
+            int timer = state.getShort(row + 8 + i * 2);
+            result.add(name + suffix + (timer > 0 ? " · " + timer + "t" : ""));
+        }
+    }
+
+    static List<String> enemyHealth(ClassLoader loader) throws IOException, ReflectiveOperationException {
+        try (Memory memory = new Memory(loader)) {
+            long state = memory.base + OverlaySettings.IN_BATTLE;
+            if (memory.read(state, 4).getInt() == 0) return java.util.Collections.emptyList();
+            long plan = memory.plan();
+            long sheets = memory.pointer(plan + 0x28);
+            long descriptor = sheets + 0x3b80;
+            ByteBuffer table = memory.read(descriptor, 64);
+            int width = table.getInt(8);
+            int count = Math.min(table.getInt(12), 80);
+            long address = table.getLong(0x30);
+            if (width < 28 || width > 4096 || count < 40) throw new IOException("Invalid battle unit table");
+            List<String> health = new ArrayList<>();
+            if (count == 40) return health;
+            ByteBuffer rows = memory.read(address + 40L * width, (count - 40) * width);
+            if (memory.read(state, 4).getInt() == 0 || memory.pointer(descriptor + 0x30) != address)
+                return java.util.Collections.emptyList();
+            ByteBuffer descriptors = memory.read(sheets, (CHARACTER + 1) * 64);
+            ByteBuffer monsterTable = memory.read(sheets + 0x40c0, 64);
+            ByteBuffer characters = sheet(memory, descriptors, CHARACTER, 128, 1845);
+            ByteBuffer words = sheet(memory, descriptors, WORD_CHARACTER, 20, 1389);
+            ByteBuffer strings = memory.read(plan + 0x38, 12);
+            for (int i = 40; i < count; i++) {
+                int row = (i - 40) * width;
+                if (rows.get(row) == 0 || (rows.get(row + 1) & 1) == 0
+                        || (rows.getShort(row + 10) == -1 && rows.getShort(row + 12) == -1)) continue;
+                int maximum = rows.getInt(row + 0x14);
+                if (maximum <= 0) continue;
+                String name = "Enemy " + (i - 39);
+                int monster = rows.getShort(row + 12);
+                int monsterWidth = monsterTable.getInt(8);
+                if (monster >= 0 && monster < monsterTable.getInt(12) && monsterWidth >= 2 && monsterWidth <= 4096) {
+                    int character = memory.read(monsterTable.getLong(0x30) + (long) monster * monsterWidth, 2).getShort();
+                    String found = readName(memory, characters, words, strings.getLong(0), strings.getInt(8), character);
+                    if (!found.startsWith(MISSING_NAME_PREFIX)) name = found + " #" + (i - 39);
+                }
+                health.add(String.format(java.util.Locale.US, "%s   %,d / %,d",
+                        name, Math.max(0, rows.getInt(row + 0x18)), maximum));
+            }
+            return health;
+        }
+    }
+
     interface Reader {
         ByteBuffer read(long address, int size) throws IOException, ReflectiveOperationException;
 
