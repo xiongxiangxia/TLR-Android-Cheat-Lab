@@ -2,7 +2,7 @@
 
 ## 环境
 
-- 匹配项目的《最后的神迹 Remastered》Android 1.0.3 ARM64 输入 APK。构建脚本会核对输入中的原始指令或结构，其他版本可能在对应检查处失败。
+- 匹配项目的《最后的神迹 Remastered》Android 1.0.3 ARM64 输入 APK。项目使用的输入来自 [5play 游戏下载页](https://5play.org/en/11517-the-last-remnant-remastered.html)。构建脚本会校验输入中的游戏库哈希及原始指令。
 - Windows PowerShell、JDK 17、Android SDK 的 `android.jar`，以及提供 D8、apksigner 和 zipalign 的 Android Build Tools。
 - 可用 `java -jar` 启动的 baksmali 和 smali，本地使用 3.0.10 的完整 JAR。
 - PKCS#12 或 JKS 签名库及对应别名。与旧版使用相同签名时，才能覆盖安装旧版。密钥和口令由构建者保管。

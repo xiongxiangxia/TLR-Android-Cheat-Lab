@@ -7,6 +7,8 @@
 3. 如果手机已装同签名的测试版，关闭游戏后直接覆盖安装。若 Android 提示签名不一致，先确认备份齐全，再从原签名切到测试签名。卸载会清除应用私有数据，可能也会清除外部应用目录。
 4. 使用原始游戏下载数据启动。若游戏要求下载，先检查文件名、目录和数据是否齐全，也可让游戏完成原生下载。只复制 `Android/obb/` 可能仍缺 `Android/data/` 下的内容。
 
+项目所用输入 APK 来自 [5play 游戏下载页](https://5play.org/en/11517-the-last-remnant-remastered.html)。这是第三方来源，v124 修改版的附件在上面的 GitHub Release。
+
 包名为 `com.square_enix.android_googleplay.thelastremnantremastered`。手机上的两个路径用途不同。
 
 | 手机路径 | 内容 |

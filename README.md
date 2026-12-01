@@ -6,6 +6,8 @@
 
 下载附件 `TLR-1.0.3-v124-inventory-dropdown-hints.apk`。下载页沿用历史标签 `v0.36-overlay-style`，实际 APK 版本看附件文件名。v124 可使用原始 OBB 和 data 内的原始 patch2。同签名的旧测试版可覆盖安装，换签名前先备份存档和下载数据。
 
+项目所用输入 APK 的第三方来源见 [5play 游戏下载页](https://5play.org/en/11517-the-last-remnant-remastered.html)。输入版本和游戏数据放置方式见[安装文档](docs/INSTALL.md)。
+
 ## 修改器功能
 
 | 页面 | 功能 |
