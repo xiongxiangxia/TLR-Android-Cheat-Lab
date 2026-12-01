@@ -187,6 +187,33 @@ def build(source, destination, menu, helper=None, enemy_hp=False, awakening_delt
                     content = patch_combat_effects(content)
                     from patch_inventory import patch as patch_inventory
                     content = patch_inventory(content)
+                    from patch_training_emergency import patch as patch_training_emergency
+                    content = patch_training_emergency(content)
+                    from patch_training_selection import patch as patch_training_selection
+                    content = patch_training_selection(content)
+                    from patch_party_presets import patch as patch_party
+                    content = patch_party(content)
+                    from patch_party_talk import patch as patch_party_talk
+                    content = patch_party_talk(content)
+                    from patch_quick_save import patch as patch_quick_save
+                    content = patch_quick_save(content)
+                    from patch_quick_load import patch as patch_quick_load
+                    content = patch_quick_load(content)
+                    from keystone import Ks, KS_ARCH_ARM64, KS_MODE_LITTLE_ENDIAN
+                    assembler = Ks(KS_ARCH_ARM64, KS_MODE_LITTLE_ENDIAN)
+                    for site, destination in ((0x5B7E7D4, 0x5B7E83C),
+                                              (0x5B7EA40, 0x5B7EAA8),
+                                              (0x5B7ED78, 0x5B7EDE0)):
+                        if content[site:site + 4] != bytes.fromhex('605e40f9'):
+                            raise ValueError('Unexpected startup logo instruction')
+                        content[site:site + 4] = bytes(assembler.asm(
+                            f'b {destination:#x}', addr=site)[0])
+                    # Logo input is normally consulted only when this flag is set.
+                    # Allow the native skip route even when touch input has not set it.
+                    for site in (0x5B7E7BC, 0x5B7EA28, 0x5B7ED60):
+                        if content[site:site + 4] != bytes.fromhex('81040054'):
+                            raise ValueError('Unexpected startup logo input gate')
+                        content[site:site + 4] = bytes.fromhex('1f2003d5')
             if awakening_delta and name == 'AndroidManifest.xml':
                 old, new = awakening['original_sha1'], awakening['modified_sha1']
                 for codec in ('ascii', 'utf-16-le'):

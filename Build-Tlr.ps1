@@ -43,11 +43,19 @@ $aligned = Join-Path $temp 'aligned.apk'
 Invoke-Checked 'python' @((Join-Path $PSScriptRoot 'build_tlr_battle_speed.py'), $source, $base)
 Invoke-Checked 'python' @($pack, 'extract-menu', $base, $menu)
 Invoke-Checked $java @('-jar', $BaksmaliJar, 'disassemble', $menu, '-o', $smali)
+$generalSmali = Join-Path $smali 'com/fiveplay/mod/RMS/General.smali'
+$generalText = [System.IO.File]::ReadAllText($generalSmali)
+$logoCall = '    invoke-static {p1, p2, p0, p3, p4}, Lcom/fiveplay/mod/RMS/internal/LogoRMS;->Show(Ljava/util/concurrent/Semaphore;Ljava/lang/String;[BII)V'
+if (($generalText.Split(@($logoCall), [System.StringSplitOptions]::None).Length - 1) -ne 1) {
+    throw 'Unexpected 5play logo call'
+}
+$generalText = $generalText.Replace($logoCall, '    nop')
+[System.IO.File]::WriteAllText($generalSmali, $generalText, [System.Text.UTF8Encoding]::new($false))
 Invoke-Checked 'python' @($pack, 'hook-smali', (Join-Path $smali 'com/fiveplay/mod/RMS/internal/ModMenuRMS.smali'), '--external-helper')
 Invoke-Checked $java @('-jar', $SmaliJar, 'assemble', $smali, '-o', $rebuilt)
 $sources = @((Join-Path $ui 'ProficiencyPreview.java'), (Join-Path $ui 'GameProficiency.java'),
     (Join-Path $ui 'EncounterCatalog.java'), (Join-Path $ui 'OverlaySettings.java'),
-    (Join-Path $ui 'GameToggles.java'))
+    (Join-Path $ui 'GameToggles.java'), (Join-Path $ui 'AutoTraining.java'))
 Invoke-Checked (Join-Path $JavaBin 'javac.exe') (@('-encoding','UTF-8','--release','8','-classpath',$AndroidJar,'-d',$classes) + $sources)
 Invoke-Checked (Join-Path $JavaBin 'jar.exe') @('cf', $jar, '-C', $classes, 'tlr')
 Invoke-Checked $java @('-cp',(Join-Path $BuildTools 'lib/d8.jar'),'com.android.tools.r8.D8','--min-api','24','--lib',$AndroidJar,'--output',$dexDir,$jar)

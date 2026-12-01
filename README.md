@@ -1,53 +1,39 @@
 # TLR Android Cheat Lab
 
-《最后的神迹 Remastered》Android 1.0.3（内部版本 100004）的个人修改与研究项目。修改器为英文界面，游戏资源和存档需自行提供。
+《最后的神迹 Remastered》Android 1.0.3（versionCode 100004，ARM64）的修改器与构建源码。游戏和修改器均可使用英文界面。
 
-## 下载
+**当前测试版 v124** · [下载页](../../releases/tag/v0.36-overlay-style) · [安装与排障](docs/INSTALL.md) · [源码构建](docs/BUILD.md) · [修改记录](CHANGELOG.md)
 
-目前最新的 APK 是 **v0.66 测试版**，附件位于 [v0.36 Release](../../releases/tag/v0.36-overlay-style) 中，文件名为 `TLR-1.0.3-v66-maps-magazines-test.apk`。Release 标签沿用原名称，实际版本以附件文件名为准。
-
-[觉醒对话 patch2 补丁和 Baulson 存档](../../releases/tag/v0.8-test)单独保留。其他旧版本见 [Releases](../../releases)。
-
-## 安装与存档
-
-先备份存档。当前手机已安装同签名测试版时，可覆盖安装。不同签名的 APK 不能直接覆盖，切换前请确认存档及游戏数据已经备份。v0.66 使用原始 OBB 和原始 data 内的 patch2 文件，保留现有目录与文件名。缺失的游戏下载数据可能需要由游戏重新下载。
-
-觉醒红框补丁是可选的独立 patch2 修改。使用原始 patch2 时，对应觉醒补丁功能不生效。补丁脚本及操作说明见 [v0.8 Release](../../releases/tag/v0.8-test)。
-
-### 生成觉醒 patch2
-
-从 v0.8 Release 下载 `Apply-Tlr-Awakening.ps1` 和 `tlr-awakening-patch2.delta`，放在同一目录。在该目录打开 PowerShell，并把示例路径替换成原始 patch2 文件的完整路径：
-
-```powershell
-.\Apply-Tlr-Awakening.ps1 `
-  -OriginalObb 'D:\TLR\data\com.square_enix.android_googleplay.thelastremnantremastered\files\patch2.com.square_enix.android_googleplay.thelastremnantremastered.obb' `
-  -Delta '.\tlr-awakening-patch2.delta' `
-  -OutputDirectory '.\patched-patch2'
-```
-
-脚本生成 patch2 OBB、`.hash` 和 `.check`，将三件套放入手机的 `Android/data/com.square_enix.android_googleplay.thelastremnantremastered/files/`，替换原来的对应文件。请先备份原文件。脚本核对文件哈希，输出目录需要约 1.46 GB 空间。
+下载附件 `TLR-1.0.3-v124-inventory-dropdown-hints.apk`。下载页沿用历史标签 `v0.36-overlay-style`，实际 APK 版本看附件文件名。v124 可使用原始 OBB 和 data 内的原始 patch2。同签名的旧测试版可覆盖安装，换签名前先备份存档和下载数据。
 
 ## 修改器功能
 
-- **Cheats** 提供 God Mode、High Damage、两个保存位置、跨地图传送、无素材制作、保留道具技能消耗品、成长经验倍率及添加物品。
-- **Stats** 显示队伍成员的职业、觉醒状态、战斗状态、熟练度和武技数据。
-- **Enemy** 可调整敌人 HP、攻击伤害并选择遇敌替换。HP 设置在下一场战斗生效，敌人攻击倍率可在战斗中调整。实时 HP 为参考显示。
-- **Speed** 控制战斗高速档、移动高速档和整体游戏速度。速度设置会保存，倍率会叠加。
-- **Graphics** 提供帧率上限和渲染比例选项，Default 表示使用游戏原有设置。
-- 添加物品支持装备、消耗品、素材、捕获怪物以及 Maps、Weekly、Daily。地图及杂志固定数量 1，已持有时拒绝重复添加。
+| 页面 | 功能 |
+| --- | --- |
+| Cheats | God Mode、High Damage、无素材制作、战斗道具技能材料免消耗、Growth XP ×500、两组位置记录与传送、自动练级、装备索取模式、三组队伍预设、Add Item |
+| Stats | 选择出战或板凳角色，查看觉醒、Focus、职业与词条、战斗异常和增益、武器和持法熟练度、武技、法术和道具技能经验 |
+| Graphics | 帧率上限 30–120 FPS，每档 5 FPS。3D 渲染比例 30%–100%，每档 5%。两项均可选 Default，交回游戏处理 |
+| Speed | Battle Turbo、Field Dash、Game Speed 均为 1.0×–5.0×，每档 0.1×。前两项仅作用于原生高速档，其 1.0× 表示沿用原生高速倍率。整体速度会叠乘，三个设置都会保存 |
+| Enemy | 敌人 HP 0.1×–10.0×，下一场生效。敌人攻击 0.1×–5.0×，战中调整影响后续伤害。两项步长都是 0.1×，重启恢复 1.0×。可查看战斗中的当前／最大 HP，也可从普通怪、稀有怪和 Boss 列表选择下一次符合条件的遇敌替换 |
 
-普攻 [Weapon]、伤害型 [Item Arts] 及 Ragna-rock 的 [Unknown] 加成包含实验性修正。自动 QTE 成功、队友装备、掉落概率等修改保留在游戏补丁中。具体范围和版本变化见 [修改记录](CHANGELOG.md)。
+底栏依次为 **Hide → Reset → Return to Title → Quick Save → Quick Load**。Reset 需确认，只处理当前支持重置的页面。快速存读档使用游戏的 **99 号槽**。Quick Save 成功后可覆盖该槽。Quick Load 需确认，使用标题画面上的原生读档流程。
 
-## 测试状态
+### Cheats 使用规则
 
-这是测试项目。v0.66 的地图和杂志已通过入库边界模拟测试，其地图显示、额外掉落判定仍需手机验证。启动修复、悬浮窗口键盘、跨地图传送等功能依赖设备和场景，使用前请保留存档备份。敌人倍率等功能不保证对每一场特殊战斗生效。
+- **Auto Training** 分析当前可选指令，兼顾正在练的技能、低阶武技解锁、复活、倒下人次和 30 回合内收尾。25 人次是策略目标，30 回合是估算目标。危险时可临时降低敌方伤害，界面会反馈实际倍率。游戏在前台自动练级时保持屏幕常亮。
+- **Equipment Requests** 默认 Normal。Off 屏蔽装备索取及缺素材提醒。All 给符合资格的出战队友排队，技能学习和发展咨询优先。饰品仍按 Focus、当前槽品阶及原生索取计数筛选。接受更换时，旧饰品或对应的旧武器、盾牌会补回背包。补回的武器、盾牌采用物品基础成长数据。
+- **Party Presets** 每槽记录队数、队伍顺序、阵型、成员和站位。覆盖、删除和载入均有确认。来宾由原生队伍处理。缺成员、缺阵型或当前队伍上限不足时会拒绝载入。
+- **Save Position / Teleport** 有两个独立位置。传送要求可自由移动，或在世界／城市地图上可以自由选地点。战斗、对话、演出和加载期间不可用。
+- **Add Item** 初始显示 Category 和 Item，列表只列真实选项。选择分类后才读取对应物品，同一次运行中会复用已读取的目录。装备和 Maps、Weekly、Daily 每次添加 1 件。地图和两类杂志已持有时会拒绝重复添加。支持批量的分类默认 99，可输入 1–99。添加操作需要在地图上可自由移动时执行。
+- **Growth XP ×500** 影响代码支持的技能、武器与持法熟练度以及武器和盾牌成长，不增加 Battle Rank XP。Stats 的部分经验值在战斗中与战后使用不同的读取路径。
 
-## 源码与构建
+游戏补丁还包括自动 QTE 成功、符合资格的掉落槽通过概率判定、同伴装备菜单，以及普攻 `[Weapon]`、伤害型 `[Item Arts]`、Ragna-rock `[Unknown]` 等修正。材料掉落保留周刊、日报等资格条件，捕获使用原生规则。
 
-`tlr-ui/` 包含悬浮界面、游戏数据读取及 ARM64 补丁；`Build-Tlr.ps1` 负责编译、重打包和签名；`requirements-build.txt` 列出 Python 依赖。构建需要匹配版本的原始 APK、JDK、Android 构建工具、smali/baksmali 和签名密钥。原始 APK、OBB、个人存档、密钥和构建临时目录不在源码仓库中。
+## 相关下载与维护
 
-设置 `TLR_TEST_KEY_PASSWORD` 后，按 `Build-Tlr.ps1` 的参数传入上述工具和文件路径。不同签名的构建结果不能直接覆盖安装。
+- [历史 Releases](../../releases) 包含较早的测试包。
+- [可选觉醒补丁与 Baulson 存档](../../releases/tag/v0.8-test) 沿用独立发布。游戏能否启动与是否使用觉醒补丁是两回事。
+- [安装与日志](docs/INSTALL.md) 说明如何保留 OBB、备份存档、安装独立觉醒补丁并抓取 ADB 日志。
+- [源码构建](docs/BUILD.md) 说明环境、构建命令、签名和测试。游戏资源、密钥和个人测试日志使用本地副本。
 
-## 日志
-
-连接手机并启用 USB debugging，在电脑运行 `Collect-TLR-Startup.cmd`，按提示打开游戏并在闪退后生成 `TLR-startup-log.txt`。日志可能包含设备及应用信息，分享前可自行检查。
+v124 已验证包签名和完整性，并与 v123 比对过原生游戏库和清单。v124 的 Add Item 下拉改动尚待手机实测。跨地图传送、队伍预设和特殊战斗仍受游戏当时状态影响。

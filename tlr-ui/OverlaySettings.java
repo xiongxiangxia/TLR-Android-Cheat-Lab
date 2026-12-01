@@ -12,6 +12,9 @@ import java.util.EnumMap;
 /** Persists speeds and keeps the enemy multipliers in game memory for this run. */
 final class OverlaySettings {
     static final long IN_BATTLE = 0x857DBE4L;
+    static final long QUICK_SAVE_ACK = 0x88841A0L;
+    static final long QUICK_SAVE_RESULT = 0x88841A4L;
+    static final long QUICK_SAVE_REQUEST = 0x8891CF0L;
     private static final String UE4 = "libUE4.so";
 
     enum Setting {
@@ -21,7 +24,8 @@ final class OverlaySettings {
         ENEMY_HP(null, 0x7DFEF80L, 10),
         ENEMY_ATTACK(null, 0x7DFF000L, 10),
         FPS_LIMIT("fps_limit", 0x7DFF200L, 0),
-        RENDER_SCALE("render_scale", 0x7DFF204L, 0);
+        RENDER_SCALE("render_scale", 0x7DFF204L, 0),
+        EQUIPMENT_REQUEST_MODE("mute_equipment_requests", 0x8890A00L, 0);
 
         final String key;
         final long offset;
@@ -34,6 +38,7 @@ final class OverlaySettings {
         }
 
         boolean accepts(int value) {
+            if (this == EQUIPMENT_REQUEST_MODE) return value >= 0 && value <= 2;
             if (this == ENEMY_HP) return value >= 1 && value <= 100;
             if (this == ENEMY_ATTACK) return value >= 1 && value <= 50;
             if (this == FPS_LIMIT) return value == 0 || (value >= 30 && value <= 120 && value % 5 == 0);
@@ -43,7 +48,7 @@ final class OverlaySettings {
 
         byte[] encode(int value) {
             ByteBuffer bytes = ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN);
-            if (key == null) bytes.putInt(value);
+            if (key == null || this == EQUIPMENT_REQUEST_MODE) bytes.putInt(value);
             else if (this == RENDER_SCALE) bytes.putFloat(value / 100f);
             else if (this == GAME_SPEED) bytes.putFloat(value / 10f);
             else if (this == BATTLE_TURBO || this == FIELD_DASH) bytes.putFloat(value / 5f);
@@ -104,6 +109,14 @@ final class OverlaySettings {
         return !Arrays.equals(readBytes(IN_BATTLE), new byte[4]);
     }
 
+    int readInt(long offset) throws IOException, ReflectiveOperationException {
+        return ByteBuffer.wrap(readBytes(offset)).order(ByteOrder.LITTLE_ENDIAN).getInt();
+    }
+
+    boolean trainingEmergency() throws IOException, ReflectiveOperationException {
+        return readInt(AutoTraining.ENABLED) == 1 && isInBattle() && readInt(AutoTraining.EMERGENCY) == 1;
+    }
+
     void apply(Setting setting, int value) throws IOException, ReflectiveOperationException {
         if (!setting.accepts(value)) throw new IllegalArgumentException("Invalid " + setting);
         writeVerified(setting, value);
@@ -141,6 +154,61 @@ final class OverlaySettings {
         if (Arrays.equals(bytes, readBytes(offset))) return;
         write.invoke(null, UE4, offset, bytes);
         if (!Arrays.equals(bytes, readBytes(offset))) throw new IOException("Could not verify game memory write");
+    }
+
+    synchronized boolean restorePosition(int slot, byte[] bytes) throws IOException, ReflectiveOperationException {
+        if (slot < 0 || slot > 1 || bytes.length != 48) throw new IllegalArgumentException("Invalid position");
+        long payload = 0x7DFFCC0L;
+        long request = payload + 48;
+        int pending = readInt(request);
+        if (pending != readInt(0x8884218L)) return false;
+        for (int i = 0; i < bytes.length; i += 4) {
+            writeBytes(payload + i, Arrays.copyOfRange(bytes, i, i + 4));
+        }
+        int next = (pending & ~1) + 2;
+        if (next == 0) next = 2;
+        writeBytes(request, ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(next | slot).array());
+        return true;
+    }
+
+    String savedParty(int slot) {
+        return preferences.getString("party_preset_v1_" + slot, "");
+    }
+
+    void saveParty(int slot, String value) throws IOException {
+        if (!preferences.edit().putString("party_preset_v1_" + slot, value).commit())
+            throw new IOException("Could not save the party preset.");
+    }
+
+    synchronized int requestParty(byte[] bytes) throws IOException, ReflectiveOperationException {
+        long payload = 0x8890800L;
+        long request = payload + 96;
+        if (bytes.length != 96) throw new IllegalArgumentException("Invalid party payload");
+        int previous = readInt(request);
+        if (previous != readInt(0x8884188L))
+            throw new IOException("A party load is still pending.");
+        if (isInBattle() || (readInt(0x8884104L) == 0 && readInt(0x8884118L) == 0))
+            throw new IOException("Load presets in the field or on the world map.");
+        for (int i = 0; i < bytes.length; i += 4)
+            writeBytes(payload + i, Arrays.copyOfRange(bytes, i, i + 4));
+        writeInt(request + 4, readInt(0x8884108L));
+        int next = previous == Integer.MAX_VALUE ? 1 : previous + 1;
+        writeInt(request, next);
+        return next;
+    }
+
+    void writeInt(long offset, int value) throws IOException, ReflectiveOperationException {
+        writeBytes(offset, ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(value).array());
+    }
+
+    synchronized int requestQuickSave() throws IOException, ReflectiveOperationException {
+        if (isInBattle()) throw new IOException("Quick Save is unavailable in battle.");
+        int previous = readInt(QUICK_SAVE_REQUEST);
+        if (previous != readInt(QUICK_SAVE_ACK))
+            throw new IOException("Quick Save is already pending.");
+        int request = previous == Integer.MAX_VALUE ? 1 : previous + 1;
+        writeInt(QUICK_SAVE_REQUEST, request);
+        return request;
     }
 
     byte[] readBytes(long offset) throws IOException, ReflectiveOperationException {

@@ -59,6 +59,170 @@ final class GameProficiency {
 
     private GameProficiency() {}
 
+    static final class PartyUnion {
+        final int index, formation;
+        final String formationName;
+        final int[] members;
+        final String[] names;
+
+        PartyUnion(int index, int formation, String formationName, int[] members, String[] names) {
+            this.index = index;
+            this.formation = formation;
+            this.formationName = formationName;
+            this.members = members;
+            this.names = names;
+        }
+    }
+
+    static List<PartyUnion> readParty(ClassLoader loader) throws IOException, ReflectiveOperationException {
+        try (Memory memory = new Memory(loader)) {
+            ByteBuffer battle = memory.read(memory.base + OverlaySettings.IN_BATTLE, 4);
+            if (battle.getInt(0) != 0) throw new IOException("Party presets are unavailable in battle.");
+            long plan = memory.plan();
+            ByteBuffer descriptors = memory.read(memory.pointer(plan + 0x28), (CHARACTER + 1) * 64);
+            ByteBuffer strings = memory.read(plan + 0x38, 12);
+            ByteBuffer unions = sheet(memory, descriptors, PARTY_UNION, 88, 8);
+            ByteBuffer units = sheet(memory, descriptors, UNIT, 528, UNIT_LIMIT);
+            ByteBuffer characters = sheet(memory, descriptors, CHARACTER, 128, 1845);
+            ByteBuffer words = sheet(memory, descriptors, WORD_CHARACTER, 20, 1389);
+            ByteBuffer formations = sheet(memory, descriptors, 78, 72, 346);
+            ByteBuffer formationWords = sheet(memory, descriptors, 31, 20, 316);
+            Set<Integer> seen = new LinkedHashSet<>();
+            List<PartyUnion> party = new ArrayList<>();
+            for (int index = 0; index < 8; index++) {
+                int row = index * 88;
+                if (unions.get(row) == 0) continue;
+                if (unions.get(row + 1) != 0) continue;
+                int formation = unions.getShort(row + 10);
+                if (formation < 0 || formation >= 346 || unions.getShort(row + 14) < 0)
+                    throw new IOException("The party is not ready to save.");
+                String formationName = readWord(memory, formationWords, strings.getLong(0),
+                        strings.getInt(8), formations.getShort(formation * 72));
+                int[] members = new int[5];
+                String[] names = new String[5];
+                for (int position = 0; position < 5; position++) {
+                    int member = unions.getShort(row + 14 + position * 2);
+                    members[position] = member;
+                    if (member == -1) continue;
+                    if (member < 0 || member >= UNIT_LIMIT || !seen.add(member)
+                            || units.get(member * 528 + 1) == 0 || units.get(member * 528 + 8) != index)
+                        throw new IOException("A party member is unavailable or has moved.");
+                    String name = readName(memory, characters, words, strings.getLong(0),
+                            strings.getInt(8), units.getShort(member * 528 + 4));
+                    names[position] = name.isEmpty() ? MISSING_NAME_PREFIX + member : name;
+                }
+                party.add(new PartyUnion(index, formation, formationName, members, names));
+            }
+            if (party.isEmpty()) throw new IOException("There is no active party to save.");
+            party.sort((left, right) -> Short.compare(
+                    unions.getShort(left.index * 88 + 82), unions.getShort(right.index * 88 + 82)));
+            ByteBuffer current = sheet(memory, descriptors, PARTY_UNION, 88, 8);
+            if (!unions.equals(current) || memory.read(memory.base + OverlaySettings.IN_BATTLE, 4).getInt(0) != 0)
+                throw new IOException("The party changed. Try again outside battle.");
+            return party;
+        }
+    }
+
+    static String describeLivePartySlots(ClassLoader loader)
+            throws IOException, ReflectiveOperationException {
+        try (Memory memory = new Memory(loader)) {
+            long sheets = memory.pointer(memory.plan() + 0x28);
+            ByteBuffer descriptors = memory.read(sheets, (UNIT + 1) * 64);
+            ByteBuffer unions = sheet(memory, descriptors, PARTY_UNION, 88, 8);
+            ByteBuffer limits = memory.read(memory.pointer(sheets + 0x3ab0), 2);
+            StringBuilder text = new StringBuilder("Limits: ")
+                    .append(Byte.toUnsignedInt(limits.get(0))).append(" unions, ")
+                    .append(Byte.toUnsignedInt(limits.get(1))).append(" members");
+            for (int i = 0; i < 8; i++) {
+                int row = i * 88;
+                if (unions.get(row) == 0) continue;
+                text.append("\nSlot ").append(i)
+                        .append(unions.get(row + 1) == 0 ? " player" : " guest")
+                        .append(" formation=").append(unions.getShort(row + 10))
+                        .append(" members=");
+                for (int j = 0; j < 5; j++) {
+                    if (j != 0) text.append(',');
+                    text.append(unions.getShort(row + 14 + j * 2));
+                }
+            }
+            return text.toString();
+        }
+    }
+
+    static void checkPartyPreset(ClassLoader loader, List<PartyUnion> preset)
+            throws IOException, ReflectiveOperationException {
+        try (Memory memory = new Memory(loader)) {
+            if (memory.read(memory.base + OverlaySettings.IN_BATTLE, 4).getInt(0) != 0)
+                throw new IOException("Party presets are unavailable in battle.");
+            long sheets = memory.pointer(memory.plan() + 0x28);
+            ByteBuffer descriptors = memory.read(sheets, (UNIT + 1) * 64);
+            // The game's SystemWork getters read these first two bytes.
+            long systemWork = memory.pointer(sheets + 0x3ab0);
+            ByteBuffer limits = memory.read(systemWork, 2);
+            ByteBuffer units = sheet(memory, descriptors, UNIT, 528, UNIT_LIMIT);
+            ByteBuffer unions = sheet(memory, descriptors, PARTY_UNION, 88, 8);
+            for (PartyUnion union : preset)
+                if (union.index >= 0 && union.index < 8 && unions.get(union.index * 88) != 0
+                        && unions.get(union.index * 88 + 1) != 0)
+                    throw new IOException("A guest union occupies a saved party slot.");
+            checkPartyPreset(preset, units, selectablePartyFormations(memory, descriptors),
+                    Byte.toUnsignedInt(limits.get(0)), Byte.toUnsignedInt(limits.get(1)));
+        }
+    }
+
+    private static Set<Integer> selectablePartyFormations(Memory memory, ByteBuffer descriptors)
+            throws IOException, ReflectiveOperationException {
+        ByteBuffer formations = sheet(memory, descriptors, 78, 72, 346);
+        int inventoryDescriptor = 233 * 64;
+        int stride = descriptors.getInt(inventoryDescriptor + 8);
+        int count = descriptors.getInt(inventoryDescriptor + 12);
+        if (stride < 5 || stride > 256 || count < 0 || count > 65536)
+            throw new IOException("Could not read formation unlocks.");
+        Set<Integer> owned = new LinkedHashSet<>();
+        if (count > 0) {
+            ByteBuffer inventory = sheet(memory, descriptors, 233, stride, count);
+            Set<Integer> seen = new LinkedHashSet<>();
+            for (int row = 0; row < inventory.capacity(); row += stride) {
+                int key = inventory.getInt(row);
+                if (seen.add(key) && inventory.get(row + 4) != 0) owned.add(key);
+            }
+        }
+        Set<Integer> selectable = new LinkedHashSet<>();
+        for (int id = 0; id < 346; id++) {
+            int row = id * 72;
+            int unlockItem = formations.getInt(row + 8);
+            if (formations.get(row + 5) == 1 && unlockItem >= 0 && owned.contains(unlockItem))
+                selectable.add(id);
+        }
+        if (selectable.isEmpty()) selectable.add(0);
+        return selectable;
+    }
+
+    private static void checkPartyPreset(List<PartyUnion> preset, ByteBuffer units,
+            Set<Integer> selectableFormations, int maxUnions, int maxMembers) throws IOException {
+        if (preset.isEmpty() || preset.size() > maxUnions)
+            throw new IOException("The saved party exceeds the current union limit.");
+        Set<Integer> members = new LinkedHashSet<>();
+        Set<Integer> indexes = new LinkedHashSet<>();
+        for (PartyUnion union : preset) {
+            if (union.index < 0 || union.index >= 8 || !indexes.add(union.index)
+                    || union.members.length != 5 || union.members[0] < 0)
+                throw new IOException("The saved party contains an invalid union.");
+            if (!selectableFormations.contains(union.formation))
+                throw new IOException("Formation unavailable: " + union.formationName);
+            for (int position = 0; position < union.members.length; position++) {
+                int member = union.members[position];
+                if (member == -1) continue;
+                if (member < 0 || member >= UNIT_LIMIT || !members.add(member))
+                    throw new IOException("The saved party contains an invalid or duplicate member.");
+                if (units.get(member * 528 + 1) == 0)
+                    throw new IOException("Member unavailable: " + union.names[position]);
+            }
+        }
+        if (members.size() > maxMembers)
+            throw new IOException("The saved party exceeds the current member limit.");
+    }
+
     enum InventoryCategory {
         WEAPONS("Weapons", 127, 128, 1515, 37, 1393, 34),
         SHIELDS("Shields", 127, 128, 1515, 37, 1393, 34),
@@ -213,15 +377,26 @@ final class GameProficiency {
                 return java.util.Collections.emptyList();
             ByteBuffer descriptors = memory.read(sheets, (CHARACTER + 1) * 64);
             ByteBuffer monsterTable = memory.read(sheets + 0x40c0, 64);
+            ByteBuffer unionDescriptor = memory.read(sheets + 236 * 64L, 64);
+            int unionWidth = unionDescriptor.getInt(8);
+            int unionCount = unionDescriptor.getInt(12);
+            if (unionWidth < 0x128 || unionWidth > 4096 || unionCount < 16)
+                throw new IOException("Invalid enemy union table");
+            ByteBuffer battleUnions = memory.read(unionDescriptor.getLong(0x30) + 8L * unionWidth, 8 * unionWidth);
             ByteBuffer characters = sheet(memory, descriptors, CHARACTER, 128, 1845);
             ByteBuffer words = sheet(memory, descriptors, WORD_CHARACTER, 20, 1389);
             ByteBuffer strings = memory.read(plan + 0x38, 12);
+            boolean[] shown = new boolean[8];
             for (int i = 40; i < count; i++) {
                 int row = (i - 40) * width;
                 if (rows.get(row) == 0 || (rows.get(row + 1) & 1) == 0
                         || (rows.getShort(row + 10) == -1 && rows.getShort(row + 12) == -1)) continue;
-                int maximum = rows.getInt(row + 0x14);
+                int union = i / 5 - 8;
+                int unionRow = union * unionWidth;
+                if (shown[union] || battleUnions.get(unionRow) == 0) continue;
+                int maximum = battleUnions.getInt(unionRow + 0x124);
                 if (maximum <= 0) continue;
+                shown[union] = true;
                 String name = "Enemy " + (i - 39);
                 int monster = rows.getShort(row + 12);
                 int monsterWidth = monsterTable.getInt(8);
@@ -231,7 +406,7 @@ final class GameProficiency {
                     if (!found.startsWith(MISSING_NAME_PREFIX)) name = found + " #" + (i - 39);
                 }
                 health.add(String.format(java.util.Locale.US, "%s   %,d / %,d",
-                        name, Math.max(0, rows.getInt(row + 0x18)), maximum));
+                        name, Math.max(0, battleUnions.getInt(unionRow + 0x120)), maximum));
             }
             return health;
         }
@@ -252,17 +427,19 @@ final class GameProficiency {
         final int[][] levels;
         final String[][] categoryXp;
         final String awakening;
+        final String focus;
         final ClassInfo job;
         final Set<String> combatArts;
 
         Member(int id, String name, boolean active, int[][] levels, String[][] categoryXp,
-                String awakening, ClassInfo job, Set<String> combatArts) {
+                String awakening, String focus, ClassInfo job, Set<String> combatArts) {
             this.id = id;
             this.name = name;
             this.active = active;
             this.levels = levels;
             this.categoryXp = categoryXp;
             this.awakening = awakening;
+            this.focus = focus;
             this.job = job;
             this.combatArts = combatArts;
         }
@@ -284,11 +461,20 @@ final class GameProficiency {
 
     static List<Member> read(ClassLoader loader) throws IOException, ReflectiveOperationException {
         try (Memory memory = new Memory(loader)) {
-            return read(memory, memory.base + GLOBAL_STORAGE_OFFSET);
+            long battleAddress = memory.base + OverlaySettings.IN_BATTLE;
+            boolean inBattle = memory.read(battleAddress, 4).getInt() != 0;
+            List<Member> roster = read(memory, memory.base + GLOBAL_STORAGE_OFFSET, inBattle);
+            if ((memory.read(battleAddress, 4).getInt() != 0) != inBattle)
+                throw new IOException("Battle state changed while reading the party");
+            return roster;
         }
     }
 
     static List<Member> read(Reader memory, long globalSlot) throws IOException, ReflectiveOperationException {
+        return read(memory, globalSlot, false);
+    }
+
+    private static List<Member> read(Reader memory, long globalSlot, boolean inBattle) throws IOException, ReflectiveOperationException {
         long global = memory.pointer(globalSlot);
         long plan = memory.pointer(global + 0x28);
         long sheets = memory.pointer(plan + 0x28);
@@ -323,7 +509,7 @@ final class GameProficiency {
         ByteBuffer directionGrowth = sheet(memory, descriptors, 70, 76, 1);
         ClassCatalog classes = new ClassCatalog(memory, descriptors, strings, stringCount);
         List<Member> roster = readMembers(memory, units, unions, groups, characters, words, strings, stringCount,
-                eligible, usable, actions, actionWords, categoryGrowth, artStats, artGrowth, directionGrowth, classes);
+                eligible, usable, actions, actionWords, categoryGrowth, artStats, artGrowth, directionGrowth, classes, inBattle);
         if (memory.pointer(globalSlot) != global || memory.pointer(global + 0x28) != plan
                 || memory.pointer(plan + 0x28) != sheets) {
             throw new IOException("Game data changed while reading the party");
@@ -335,7 +521,7 @@ final class GameProficiency {
             ByteBuffer[] groups, ByteBuffer characters, ByteBuffer words, long strings, int stringCount,
             boolean[] eligible, ByteBuffer usable, ByteBuffer actions, ByteBuffer actionWords,
             ByteBuffer categoryGrowth, ByteBuffer artStats, ByteBuffer artGrowth, ByteBuffer directionGrowth,
-            ClassCatalog classes)
+            ClassCatalog classes, boolean inBattle)
             throws IOException, ReflectiveOperationException {
         List<Member> roster = new ArrayList<>();
         Map<Integer, String> artLabels = new HashMap<>();
@@ -370,6 +556,10 @@ final class GameProficiency {
             int battlePcId = units.getShort(unit + BATTLE_PC_ID_OFFSET);
             boolean canAwaken = battlePcId >= 0 && battlePcId < eligible.length && eligible[battlePcId];
             String awakening = !canAwaken ? "—" : units.get(unit + AWAKENED_OFFSET) != 0 ? "Yes" : "No";
+            int focusValue = units.get(unit + 418) & 0xff;
+            String focus = "Rush".equalsIgnoreCase(name) ? "—"
+                    : focusValue == 1 ? "Balance" : focusValue == 2 ? "Combat"
+                    : focusValue == 3 ? "Mystic" : "—";
             ClassInfo job = classes.get(units.getShort(unit + CLASS_ID_OFFSET));
             Set<String> combatArts = new LinkedHashSet<>();
             int usableRow = units.getShort(unit + 498);
@@ -395,18 +585,20 @@ final class GameProficiency {
                 if (growthRow >= 0 && growthRow < ARTS_ROWS && artSlot >= 0 && artSlot < 16
                         && artCurve >= 0 && artCurve < artGrowth.capacity() / 20) {
                     int record = growthRow * ARTS_ROW_WIDTH + artSlot * ART_RECORD_SIZE;
-                    int artXp = artStats.getInt(record);
+                    int artXp = combinedExperience(artStats.getInt(record),
+                            inBattle ? artStats.getInt(record + 4) : 0);
                     int storedRank = artStats.get(record + 8);
                     if (storedRank >= 1 && storedRank <= 5 && artXp >= 0) {
                         int threshold = storedRank == 5 ? -1 : artGrowth.getInt(artCurve * 20 + storedRank * 4);
                         label += "\nArt XP " + artXp + (threshold < 0 ? " · Max rank" : " · " + Math.max(0, threshold - artXp) + " to next")
                                 + "\n"
-                                + directionProgress(artStats.getInt(record + 12), directionGrowth);
+                                + directionProgress(combinedExperience(artStats.getInt(record + 12),
+                                        inBattle ? artStats.getInt(record + 16) : 0), directionGrowth);
                     }
                 }
                 combatArts.add(label);
             }
-            roster.add(new Member(id, name, active, levels, categoryXp, awakening, job, combatArts));
+            roster.add(new Member(id, name, active, levels, categoryXp, awakening, focus, job, combatArts));
         }
         return roster;
     }
@@ -468,6 +660,11 @@ final class GameProficiency {
         return xp + " XP · " + Math.max(0, threshold - xp) + " to next";
     }
 
+    private static int combinedExperience(int saved, int pending) {
+        long total = (long) saved + pending;
+        return (int) Math.max(Integer.MIN_VALUE, Math.min(Integer.MAX_VALUE, total));
+    }
+
     private static String directionProgress(int xp, ByteBuffer thresholds) {
         int nimble = thresholds.getInt(32);
         int swift = thresholds.getInt(28);
@@ -513,11 +710,15 @@ final class GameProficiency {
 
     static ByteBuffer sheet(Reader memory, ByteBuffer descriptors, int index, int width, int count)
             throws IOException, ReflectiveOperationException {
+        return memory.read(tableAddress(descriptors, index, width, count), width * count);
+    }
+
+    static long tableAddress(ByteBuffer descriptors, int index, int width, int count) throws IOException {
         int descriptor = index * 64;
         if (descriptors.getInt(descriptor + 8) != width || descriptors.getInt(descriptor + 12) != count) {
             throw new IOException("Unexpected game table " + index);
         }
-        return memory.read(descriptors.getLong(descriptor + 0x30), width * count);
+        return descriptors.getLong(descriptor + 0x30);
     }
 
     static final class Memory implements Reader, AutoCloseable {
@@ -565,6 +766,10 @@ final class GameProficiency {
         }
 
         @Override public ByteBuffer read(long address, int size) throws IOException, ReflectiveOperationException {
+            // Android can tag heap pointers in the high byte. ARM64 loads
+            // accept the tag, but /proc/self/maps and /proc/self/mem use the
+            // untagged virtual address.
+            address &= 0x00FF_FFFF_FFFF_FFFFL;
             if (size <= 0 || !contains(address, size)) throw new IOException("Game data is not mapped");
             if (selfMemory != null) {
                 ByteBuffer data = ByteBuffer.allocate(size).order(ByteOrder.LITTLE_ENDIAN);

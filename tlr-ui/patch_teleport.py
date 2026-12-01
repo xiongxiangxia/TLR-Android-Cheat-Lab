@@ -137,6 +137,9 @@ MAP_POLL_HOOK = 0x574DFE0
 MAP_INPUT_HOOK = 0x579E2CC
 MAP_INPUT = 0x7DFFD80
 MAP_READY = 0x7DFFF20
+RESTORE_PAYLOAD = 0x7DFFCC0
+RESTORE_REQUEST = RESTORE_PAYLOAD + 48
+RESTORE_STUB = 0x7DFFD9C
 
 
 def patch(data):
@@ -149,7 +152,7 @@ def patch(data):
         if entry[:4] == (1, 6, 0x7E0F000, 0x7E0F000):
             if entry[6] != 0xA74258 or entry[3] + entry[6] != 0x8883258:
                 raise ValueError('Unexpected game memory layout')
-            struct.pack_into('<Q', data, pos + 40, MAILBOX + 0x200 - entry[3])
+            struct.pack_into('<Q', data, pos + 40, MAILBOX + 0x220 - entry[3])
             break
     else:
         raise ValueError('Missing writable game segment')
@@ -544,6 +547,36 @@ def patch(data):
         ret
     ''')
     redirect(TICK_HOOK, '684e42b9', 0x7dff500)
+    # Java stages saved positions in the existing settings page. Only the
+    # game thread writes to the field data page.
+    if (any(data[RESTORE_PAYLOAD:RESTORE_REQUEST + 4])
+            or any(data[RESTORE_STUB:0x7DFFDE8])):
+        raise ValueError('Saved position restore overlaps native code')
+    put(RESTORE_STUB, 0x7DFFDE8, f'''
+        adrp x9, #{RESTORE_PAYLOAD & ~0xfff:#x}
+        add x9, x9, #{RESTORE_PAYLOAD & 0xfff:#x}
+        ldr w10, [x9, #48]
+        ldr w11, [x20, #0x218]
+        cmp w10, w11
+        b.eq done_restore
+        and x11, x10, #1
+        add x11, x20, x11, lsl #7
+        ldp x12, x13, [x9]
+        stp x12, x13, [x11]
+        ldp x12, x13, [x9, #16]
+        stp x12, x13, [x11, #16]
+        ldp x12, x13, [x9, #32]
+        stp x12, x13, [x11, #32]
+        mov w12, #1
+        str w12, [x11, #68]
+        str w10, [x20, #0x218]
+        done_restore:
+        ldr w8, [x20, #0x100]
+        b #0x7dff624
+    ''')
+    if data[0x7DFF620:0x7DFF624] != bytes(asm.asm('ldr w8, [x20, #0x100]')[0]):
+        raise ValueError('Unexpected field restore hook')
+    put(0x7DFF620, 0x7DFF624, f'b #{RESTORE_STUB:#x}')
     redirect(COMMIT_HOOK, '707c0094', COMMIT)
     # PlayerMove reaches this instruction after both native movement checks pass.
     redirect(MOVEMENT_HOOK, 'e00313aa', MOVEMENT)

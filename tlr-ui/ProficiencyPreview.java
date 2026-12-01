@@ -44,6 +44,7 @@ public final class ProficiencyPreview {
     private static final int HELP_TEXT = Color.rgb(169, 169, 169);
     private static final int ACCENT_TEXT = Color.rgb(148, 211, 246);
     private static final int CARD_BACKGROUND = Color.rgb(38, 46, 60);
+    private static final String REQUEST_MODE_CONTROL = "tlr-equipment-request-mode";
 
     public static void attach(LinearLayout menu, ClassLoader rmsLoader) {
         Context context = menu.getContext();
@@ -69,9 +70,9 @@ public final class ProficiencyPreview {
         Button graphicsTab = button(context, "Graphics");
         tabs.addView(menuTab, new LinearLayout.LayoutParams(0, -2, 1));
         tabs.addView(proficiencyTab, new LinearLayout.LayoutParams(0, -2, 1));
-        tabs.addView(enemyTab, new LinearLayout.LayoutParams(0, -2, 1));
-        tabs.addView(speedTab, new LinearLayout.LayoutParams(0, -2, 1));
         tabs.addView(graphicsTab, new LinearLayout.LayoutParams(0, -2, 1));
+        tabs.addView(speedTab, new LinearLayout.LayoutParams(0, -2, 1));
+        tabs.addView(enemyTab, new LinearLayout.LayoutParams(0, -2, 1));
         menu.addView(tabs, Math.min(1, count), new LinearLayout.LayoutParams(-1, -2));
 
         ProficiencyPage proficiency = new ProficiencyPage(context, rmsLoader);
@@ -93,19 +94,36 @@ public final class ProficiencyPreview {
         footer.setGravity(Gravity.CENTER_VERTICAL);
         footer.setPadding(dp(context, 8), dp(context, 2), dp(context, 8), dp(context, 3));
         Button reset = footerButton(context, "Reset", Color.WHITE, Color.rgb(205, 100, 85));
+        Button quickSave = footerButton(context, "Quick Save", Color.WHITE, Color.rgb(64, 144, 97));
         Button title = footerButton(context, "Return to Title", Color.WHITE, Color.rgb(205, 100, 85));
+        Button quickLoad = footerButton(context, "Quick Load", Color.WHITE, Color.rgb(64, 144, 97));
         Button hide = footerButton(context, "Hide", Color.WHITE, Color.rgb(56, 140, 195));
+        quickSave.setSingleLine(true);
+        quickLoad.setSingleLine(true);
+        footer.addView(hide, new LinearLayout.LayoutParams(-2, dp(context, 36)));
+        footer.addView(new View(context), new LinearLayout.LayoutParams(0, 1, 1));
         footer.addView(reset, new LinearLayout.LayoutParams(-2, dp(context, 36)));
         footer.addView(new View(context), new LinearLayout.LayoutParams(0, 1, 1));
         footer.addView(title, new LinearLayout.LayoutParams(-2, dp(context, 36)));
         footer.addView(new View(context), new LinearLayout.LayoutParams(0, 1, 1));
-        footer.addView(hide, new LinearLayout.LayoutParams(-2, dp(context, 36)));
+        footer.addView(quickSave, new LinearLayout.LayoutParams(-2, dp(context, 36)));
+        footer.addView(new View(context), new LinearLayout.LayoutParams(0, 1, 1));
+        footer.addView(quickLoad, new LinearLayout.LayoutParams(-2, dp(context, 36)));
         hide.setOnClickListener(view -> {
             View focused = menu.findFocus();
             if (focused != null) focused.clearFocus();
             menu.setVisibility(View.INVISIBLE);
         });
         title.setOnClickListener(view -> confirmTitle(menu, settings));
+        quickSave.setContentDescription("Quick Save");
+        quickSave.setOnClickListener(view -> quickSave(quickSave, settings));
+        quickLoad.setContentDescription("Quick Load");
+        quickLoad.setOnClickListener(view -> new AlertDialog.Builder(context)
+                .setTitle("Quick Load")
+                .setMessage("Load slot 99? Unsaved progress will be lost.")
+                .setNegativeButton("No", null)
+                .setPositiveButton("Yes", (dialog, which) -> quickLoad(menu, settings))
+                .show());
         View[] current = {null};
         reset.setOnClickListener(view -> {
             View page = current[0];
@@ -151,11 +169,23 @@ public final class ProficiencyPreview {
             reset.setEnabled(true);
             showPage(original, visibility, pages, -1);
         };
-        menuTab.setOnClickListener(view -> showCheats.run());
+        menuTab.setOnClickListener(view -> {
+            showCheats.run();
+            try {
+                if (settings.isInBattle()) {
+                    for (android.view.ViewParent parent = cheatControls.getParent();
+                            parent instanceof View; parent = parent.getParent()) {
+                        if (parent instanceof ScrollView) ((ScrollView) parent).scrollTo(0, 0);
+                        if (parent == menu) break;
+                    }
+                }
+            } catch (IOException | ReflectiveOperationException | RuntimeException | LinkageError failure) {
+                android.util.Log.w("TLRSettings", "Could not check battle state", failure);
+            }
+        });
         Runnable prepareMenu = () -> {
             try {
-                if (!settings.isInBattle()) return;
-                showCheats.run();
+                if (!settings.isInBattle() || current[0] != null) return;
                 for (android.view.ViewParent parent = cheatControls.getParent();
                         parent instanceof View; parent = parent.getParent()) {
                     if (parent instanceof ScrollView) ((ScrollView) parent).scrollTo(0, 0);
@@ -176,11 +206,7 @@ public final class ProficiencyPreview {
                 .setNegativeButton("No", null)
                 .setPositiveButton("Yes", (ignored, which) -> {
                     try {
-                        long requestAddress = 0x7DFF908L;
-                        int request = ByteBuffer.wrap(settings.readBytes(requestAddress))
-                                .order(ByteOrder.LITTLE_ENDIAN).getInt();
-                        settings.writeBytes(requestAddress, ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN)
-                                .putInt(request + 1).array());
+                        requestTitleReset(settings);
                         menu.setVisibility(View.INVISIBLE);
                     } catch (IOException | ReflectiveOperationException | RuntimeException | LinkageError failure) {
                         new AlertDialog.Builder(context).setMessage("Could not request a return to title.")
@@ -189,6 +215,68 @@ public final class ProficiencyPreview {
                 }).show();
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setAllCaps(false);
         dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setAllCaps(false);
+    }
+
+    private static void requestTitleReset(OverlaySettings settings)
+            throws IOException, ReflectiveOperationException {
+        long address = 0x7DFF908L;
+        settings.writeInt(address, settings.readInt(address) + 1);
+    }
+
+    private static void quickLoad(LinearLayout menu, OverlaySettings settings) {
+        final long stateAddress = 0x88841ACL;
+        final long acknowledgedAddress = 0x88841B0L;
+        final long requestAddress = 0x8891CF4L;
+        final int request;
+        try {
+            int state = settings.readInt(stateAddress);
+            int previous = settings.readInt(requestAddress);
+            if (state == 2 || state == 3 || previous != settings.readInt(acknowledgedAddress))
+                throw new IOException("Quick Load is already pending.");
+            if (settings.readInt(OverlaySettings.QUICK_SAVE_REQUEST)
+                    != settings.readInt(OverlaySettings.QUICK_SAVE_ACK))
+                throw new IOException("Wait for Quick Save to finish.");
+            request = previous == Integer.MAX_VALUE ? 1 : previous + 1;
+            settings.writeInt(requestAddress, request);
+            menu.setVisibility(View.INVISIBLE);
+        } catch (IOException | ReflectiveOperationException | RuntimeException failure) {
+            quickLoadMessage(menu, failure.getMessage());
+            return;
+        }
+        Handler handler = new Handler(Looper.getMainLooper());
+        handler.postDelayed(new Runnable() {
+            final long deadline = android.os.SystemClock.uptimeMillis() + 30000;
+            boolean checkedTitle;
+
+            @Override public void run() {
+                try {
+                    boolean accepted = settings.readInt(acknowledgedAddress) == request;
+                    int state = accepted ? settings.readInt(stateAddress) : 1;
+                    if (!checkedTitle) {
+                        checkedTitle = true;
+                        if (state == 1) requestTitleReset(settings);
+                    }
+                    if (state == 4) return;
+                    if (state == 5) {
+                        quickLoadMessage(menu, "Could not load slot 99.");
+                        return;
+                    }
+                    if (android.os.SystemClock.uptimeMillis() >= deadline) {
+                        quickLoadMessage(menu, "Quick Load is still pending. Restart the game to retry.");
+                        return;
+                    }
+                    handler.postDelayed(this, 150);
+                } catch (IOException | ReflectiveOperationException | RuntimeException failure) {
+                    quickLoadMessage(menu, failure.getMessage());
+                }
+            }
+        }, 800);
+    }
+
+    private static void quickLoadMessage(View view, String message) {
+        android.widget.Toast.makeText(view.getContext(),
+                message == null ? "Quick Load failed." : message,
+                android.widget.Toast.LENGTH_SHORT).show();
     }
 
     private static void resetPage(View view) {
@@ -202,8 +290,62 @@ public final class ProficiencyPreview {
         }
     }
 
+    private static void quickSave(Button button, OverlaySettings settings) {
+        Handler handler = new Handler(Looper.getMainLooper());
+        try {
+            if (settings.isInBattle()) {
+                quickSaveMessage(button, "Quick Save is unavailable in battle.");
+                return;
+            }
+            button.setEnabled(false);
+            handler.postDelayed(() -> {
+                try {
+                    int request = settings.requestQuickSave();
+                    long deadline = android.os.SystemClock.uptimeMillis() + 12000;
+                    handler.post(new Runnable() {
+                        @Override public void run() {
+                            try {
+                                if (settings.readInt(OverlaySettings.QUICK_SAVE_ACK) == request) {
+                                    int result = settings.readInt(OverlaySettings.QUICK_SAVE_RESULT);
+                                    String message;
+                                    switch (result) {
+                                        case 1: message = "Quick Save complete."; break;
+                                        case 3: message = "Quick Save blocked: field state."; break;
+                                        case 4: message = "Quick Save blocked: save/load window."; break;
+                                        case 5: message = "Quick Save blocked: menu state."; break;
+                                        case 6: message = "Quick Save blocked: equipment window."; break;
+                                        default: message = "Quick Save failed (result " + result + ").";
+                                    }
+                                    quickSaveMessage(button, message);
+                                } else if (android.os.SystemClock.uptimeMillis() < deadline) {
+                                    handler.postDelayed(this, 100);
+                                } else {
+                                    quickSaveMessage(button, "Quick Save result is still pending.");
+                                }
+                            } catch (IOException | ReflectiveOperationException | RuntimeException failure) {
+                                quickSaveMessage(button, "Could not read the Quick Save result.");
+                            }
+                        }
+                    });
+                } catch (IOException | ReflectiveOperationException | RuntimeException failure) {
+                    quickSaveMessage(button, failure.getMessage());
+                }
+            }, 100);
+        } catch (IOException | ReflectiveOperationException | RuntimeException failure) {
+            quickSaveMessage(button, failure.getMessage());
+        }
+    }
+
+    private static void quickSaveMessage(Button button, String message) {
+        button.setEnabled(true);
+        android.widget.Toast.makeText(button.getContext(), message == null ? "Quick Save failed." : message,
+                android.widget.Toast.LENGTH_SHORT).show();
+    }
+
     private static void resetCheatSwitches(View view) {
-        if (view instanceof Switch) {
+        if (view instanceof Spinner && REQUEST_MODE_CONTROL.equals(view.getTag())) {
+            ((Spinner) view).setSelection(Setting.EQUIPMENT_REQUEST_MODE.defaultValue);
+        } else if (view instanceof Switch) {
             Switch toggle = (Switch) view;
             if (toggle.isShown() && toggle.isChecked()) toggle.performClick();
         } else if (view instanceof ViewGroup) {
@@ -259,9 +401,309 @@ public final class ProficiencyPreview {
         addSavedToggle(panel, settings, GameToggles.CRAFTING, "Craft Without Materials", status);
         addSavedToggle(panel, settings, GameToggles.ITEM_ARTS, "Keep Item Art Components", status);
         addSavedToggle(panel, settings, GameToggles.PARTY_XP, "Growth XP ×500", status);
+        Switch autoTraining = addSavedToggle(panel, settings, GameToggles.AUTO_TRAINING, "Auto Training (Test)", status);
+        Runnable updateScreen = () -> {
+            Context owner = context;
+            while (owner instanceof android.content.ContextWrapper && !(owner instanceof android.app.Activity)) {
+                Context next = ((android.content.ContextWrapper) owner).getBaseContext();
+                if (next == owner) break;
+                owner = next;
+            }
+            if (owner instanceof android.app.Activity) {
+                ((android.app.Activity) owner).getWindow().getDecorView().setKeepScreenOn(autoTraining.isChecked());
+            } else {
+                status.setText("Keep Screen On is unavailable.");
+                status.setVisibility(View.VISIBLE);
+            }
+        };
+        autoTraining.setOnCheckedChangeListener((button, checked) -> updateScreen.run());
+        updateScreen.run();
+        panel.addOnAttachStateChangeListener(new AutoTraining(settings, loader));
+        addPartyPresets(panel, settings, loader);
+        addEquipmentRequestMode(panel, settings, status);
         panel.addView(status);
         new InventoryControls(panel, menu, settings, loader);
         return panel;
+    }
+
+    private static void addEquipmentRequestMode(LinearLayout panel, OverlaySettings settings, TextView status) {
+        Context context = panel.getContext();
+        LinearLayout row = new LinearLayout(context);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(dp(context, 48));
+        TextView title = label(context, "Equipment Requests", 15);
+        title.setTextColor(ACCENT_TEXT);
+        title.setTypeface(null, Typeface.BOLD);
+        row.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        Spinner modes = new Spinner(context, Spinner.MODE_DROPDOWN);
+        modes.setTag(REQUEST_MODE_CONTROL);
+        modes.setAdapter(InventoryControls.options(context, java.util.Arrays.asList("Normal", "Off", "All")));
+        row.addView(modes, new LinearLayout.LayoutParams(dp(context, 145), dp(context, 42)));
+        panel.addView(row, new LinearLayout.LayoutParams(-1, -2));
+        Setting setting = Setting.EQUIPMENT_REQUEST_MODE;
+        try {
+            settings.restoreGraphics(setting);
+        } catch (IOException | ReflectiveOperationException | RuntimeException | LinkageError failure) {
+            android.util.Log.w("TLRSettings", "Could not restore equipment request setting", failure);
+        }
+        modes.setSelection(settings.current(setting));
+        modes.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
+                if (position == settings.current(setting)) return;
+                try {
+                    settings.apply(setting, position);
+                } catch (IOException | ReflectiveOperationException | RuntimeException | LinkageError failure) {
+                    modes.setSelection(settings.current(setting));
+                    partyMessage(status, "Could not change Equipment Requests.");
+                    android.util.Log.w("TLRSettings", "Could not change equipment request setting", failure);
+                }
+            }
+            @Override public void onNothingSelected(AdapterView<?> parent) {}
+        });
+    }
+
+    private static void addPartyPresets(LinearLayout panel, OverlaySettings settings, ClassLoader loader) {
+        Context context = panel.getContext();
+        TextView status = help(context, "");
+        status.setVisibility(View.GONE);
+        LinearLayout presetsRow = new LinearLayout(context);
+        presetsRow.setGravity(Gravity.CENTER_VERTICAL);
+        presetsRow.setMinimumHeight(dp(context, 48));
+        TextView presetTitle = label(context, "Party Presets", 15);
+        presetTitle.setTextColor(ACCENT_TEXT);
+        presetTitle.setTypeface(null, Typeface.BOLD);
+        presetTitle.setPadding(0, 0, dp(context, 6), 0);
+        presetsRow.addView(presetTitle, new LinearLayout.LayoutParams(-2, -2));
+        panel.addView(presetsRow, new LinearLayout.LayoutParams(-1, -2));
+        for (int i = 0; i < 3; i++) {
+            final int slot = i;
+            LinearLayout group = new LinearLayout(context);
+            group.setGravity(Gravity.CENTER_VERTICAL);
+            group.setPadding(dp(context, 3), 0, dp(context, 3), 0);
+            TextView title = label(context, String.valueOf(i + 1), 11);
+            title.setTextColor(ACCENT_TEXT);
+            title.setGravity(Gravity.CENTER);
+            title.setPadding(0, 0, dp(context, 3), 0);
+            group.addView(title, new LinearLayout.LayoutParams(-2, -2));
+            LinearLayout row = new LinearLayout(context);
+            group.addView(row, new LinearLayout.LayoutParams(0, -2, 1));
+            Button save = footerButton(context, "Save", Color.WHITE, Color.rgb(84, 91, 101));
+            save.setMinWidth(0);
+            save.setMinimumWidth(0);
+            save.setPadding(0, 0, 0, 0);
+            save.setTextSize(12);
+            save.setSingleLine(true);
+            android.graphics.drawable.Drawable saveBackground = save.getBackground();
+            android.content.res.ColorStateList saveTextColors = save.getTextColors();
+            android.graphics.drawable.GradientDrawable savedBackground = new android.graphics.drawable.GradientDrawable();
+            savedBackground.setColor(Color.rgb(64, 144, 97));
+            savedBackground.setCornerRadius(dp(context, 4));
+            Button load = footerButton(context, "Load", Color.WHITE, Color.rgb(56, 140, 195));
+            load.setMinWidth(0);
+            load.setMinimumWidth(0);
+            load.setPadding(0, 0, 0, 0);
+            load.setTextSize(12);
+            load.setSingleLine(true);
+            LinearLayout.LayoutParams loadSize = new LinearLayout.LayoutParams(0, dp(context, 30), 1);
+            loadSize.leftMargin = dp(context, 4);
+            row.addView(save, new LinearLayout.LayoutParams(0, dp(context, 30), 1));
+            row.addView(load, loadSize);
+            presetsRow.addView(group, new LinearLayout.LayoutParams(0, -2, 1));
+            Runnable updateButtons = () -> {
+                boolean occupied = !settings.savedParty(slot).isEmpty();
+                load.setEnabled(occupied);
+                save.setText(occupied ? "Saved" : "Save");
+                if (occupied) {
+                    save.setBackground(savedBackground);
+                    save.setTextColor(Color.WHITE);
+                } else {
+                    save.setBackground(saveBackground);
+                    save.setTextColor(saveTextColors);
+                }
+            };
+            updateButtons.run();
+            Runnable performSave = () -> {
+                try {
+                    List<GameProficiency.PartyUnion> party = GameProficiency.readParty(loader);
+                    String encoded = encodeParty(party);
+                    decodeParty(encoded);
+                    settings.saveParty(slot, encoded);
+                    updateButtons.run();
+                    partyMessage(status, "Party Preset " + (slot + 1) + " saved.");
+                } catch (IOException | ReflectiveOperationException | RuntimeException failure) {
+                    partyMessage(status, failure.getMessage());
+                }
+            };
+            save.setOnClickListener(view -> {
+                if (settings.savedParty(slot).isEmpty()) {
+                    performSave.run();
+                } else {
+                    new AlertDialog.Builder(context).setTitle("Overwrite Party Preset " + (slot + 1) + "?")
+                            .setNegativeButton("Cancel", null)
+                            .setPositiveButton("Overwrite", (dialog, which) -> performSave.run()).show();
+                }
+            });
+            save.setOnLongClickListener(view -> {
+                if (settings.savedParty(slot).isEmpty()) return true;
+                new AlertDialog.Builder(context).setTitle("Delete Party Preset " + (slot + 1) + "?")
+                        .setMessage("Delete this saved party configuration?")
+                        .setNegativeButton("Cancel", null)
+                        .setPositiveButton("Delete", (dialog, which) -> {
+                            try {
+                                settings.saveParty(slot, "");
+                                updateButtons.run();
+                                partyMessage(status, "Party Preset " + (slot + 1) + " deleted.");
+                            } catch (IOException failure) {
+                                partyMessage(status, failure.getMessage());
+                            }
+                        }).show();
+                return true;
+            });
+            load.setOnLongClickListener(view -> {
+                String saved = settings.savedParty(slot);
+                StringBuilder report = new StringBuilder("Preset ").append(slot + 1);
+                String[] rows = saved.split("\n", -1);
+                for (int rowIndex = 0; rowIndex < rows.length; rowIndex++) {
+                    String savedRow = rows[rowIndex];
+                    int fields = savedRow.isEmpty() ? 0 : savedRow.split("\\|", -1).length;
+                    report.append("\nSaved row ").append(rowIndex + 1).append(" (").append(fields)
+                            .append(" fields): ").append(savedRow.replace("\r", "\\r"));
+                }
+                List<GameProficiency.PartyUnion> decoded = null;
+                try {
+                    decoded = decodeParty(saved);
+                    report.append("\nDecode: OK (").append(decoded.size()).append(" unions)");
+                } catch (IOException failure) {
+                    report.append("\nDecode: ").append(failure.getMessage());
+                }
+                try {
+                    report.append("\n").append(GameProficiency.describeLivePartySlots(loader));
+                    if (decoded != null) {
+                        GameProficiency.checkPartyPreset(loader, decoded);
+                        report.append("\nChecks before load: OK");
+                    }
+                } catch (IOException | ReflectiveOperationException | RuntimeException failure) {
+                    report.append("\nCurrent party check: ").append(failure.getMessage());
+                }
+                for (String line : report.toString().split("\n"))
+                    android.util.Log.i("TLRPartyPreset", line);
+                new AlertDialog.Builder(context).setTitle("Party Preset Diagnostics")
+                        .setMessage(report.toString()).setPositiveButton("OK", null).show();
+                return true;
+            });
+            load.setOnClickListener(view -> {
+                try {
+                    List<GameProficiency.PartyUnion> party = decodeParty(settings.savedParty(slot));
+                    GameProficiency.checkPartyPreset(loader, party);
+                    new AlertDialog.Builder(context).setTitle("Load Party Preset " + (slot + 1) + "?")
+                            .setMessage(describeParty(party)).setNegativeButton("Cancel", null)
+                            .setPositiveButton("Load", (dialog, which) -> {
+                                try {
+                                    GameProficiency.checkPartyPreset(loader, party);
+                                    ByteBuffer payload = ByteBuffer.allocate(96).order(ByteOrder.LITTLE_ENDIAN);
+                                    java.util.Arrays.fill(payload.array(), (byte) 0xff);
+                                    int sortOrder = 0;
+                                    for (GameProficiency.PartyUnion union : party) {
+                                        payload.position(union.index * 12);
+                                        payload.putShort((short) (union.formation | (sortOrder++ << 9)));
+                                        for (int member : union.members) payload.putShort((short) member);
+                                    }
+                                    int request = settings.requestParty(payload.array());
+                                    partyMessage(status, "Loading party preset…");
+                                    pollPartyLoad(status, settings, request, 0);
+                                } catch (IOException | ReflectiveOperationException | RuntimeException failure) {
+                                    partyMessage(status, failure.getMessage());
+                                }
+                            }).show();
+                } catch (IOException | ReflectiveOperationException | RuntimeException failure) {
+                    partyMessage(status, failure.getMessage());
+                }
+            });
+        }
+        panel.addView(status);
+    }
+
+    private static String encodeParty(List<GameProficiency.PartyUnion> party) {
+        StringBuilder data = new StringBuilder();
+        for (GameProficiency.PartyUnion union : party) {
+            data.append(union.index).append('|').append(union.formation).append('|')
+                    .append(cleanPartyName(union.formationName));
+            for (int position = 0; position < 5; position++) {
+                data.append('|').append(union.members[position]).append('|')
+                        .append(cleanPartyName(union.names[position]));
+            }
+            data.append('\n');
+        }
+        return data.toString();
+    }
+
+    private static String cleanPartyName(String value) {
+        return value == null ? "" : value.replace('|', ' ').replace('\n', ' ').replace('\r', ' ');
+    }
+
+    private static List<GameProficiency.PartyUnion> decodeParty(String saved) throws IOException {
+        List<GameProficiency.PartyUnion> party = new ArrayList<>();
+        String[] rows = saved.split("\r?\n", -1);
+        for (int i = 0; i < rows.length; i++) {
+            if (rows[i].trim().isEmpty()) continue;
+            String[] fields = rows[i].split("\\|", -1);
+            // Older snapshots may omit empty names in the final position.
+            if (fields.length == 12 && "-1".equals(fields[11]))
+                fields = java.util.Arrays.copyOf(fields, 13);
+            if (fields.length != 13 || party.size() >= 8)
+                throw new IOException("Invalid saved party format in row " + (i + 1)
+                        + " (" + fields.length + " fields).");
+            int[] members = new int[5];
+            String[] names = new String[5];
+            try {
+                for (int position = 0; position < 5; position++) {
+                    members[position] = Integer.parseInt(fields[3 + 2 * position].trim());
+                    names[position] = fields[4 + 2 * position] == null ? "" : fields[4 + 2 * position];
+                }
+                party.add(new GameProficiency.PartyUnion(Integer.parseInt(fields[0].trim()),
+                        Integer.parseInt(fields[1].trim()), fields[2], members, names));
+            } catch (NumberFormatException failure) {
+                throw new IOException("Invalid saved party numbers in row " + (i + 1) + ".", failure);
+            }
+        }
+        if (party.isEmpty()) throw new IOException("The saved party is empty.");
+        return party;
+    }
+
+    private static String describeParty(List<GameProficiency.PartyUnion> party) {
+        StringBuilder text = new StringBuilder();
+        int displayOrder = 1;
+        for (GameProficiency.PartyUnion union : party) {
+            if (text.length() != 0) text.append("\n\n");
+            text.append("Union ").append(displayOrder++).append(" · ").append(union.formationName);
+            for (int position = 0; position < 5; position++) {
+                text.append("\n").append(position == 0 ? "Leader" : "Slot " + (position + 1))
+                        .append(" · ").append(union.members[position] == -1 ? "Empty" : union.names[position]);
+            }
+        }
+        return text.toString();
+    }
+
+    private static void partyMessage(TextView status, String message) {
+        status.setText(message == null ? "Party preset operation failed." : message);
+        status.setVisibility(View.VISIBLE);
+    }
+
+    private static void pollPartyLoad(TextView status, OverlaySettings settings, int request, int attempt) {
+        status.postDelayed(() -> {
+            try {
+                if (settings.readInt(0x8884188L) == request) {
+                    partyMessage(status, settings.readInt(0x888418CL) == 1 ? "Party preset loaded."
+                            : "Load rejected. The current party was not changed.");
+                } else if (attempt < 80) {
+                    pollPartyLoad(status, settings, request, attempt + 1);
+                } else {
+                    partyMessage(status, "Waiting for the game to resume.");
+                }
+            } catch (IOException | ReflectiveOperationException | RuntimeException failure) {
+                partyMessage(status, failure.getMessage());
+            }
+        }, 75);
     }
 
     private static final class InventoryControls {
@@ -283,6 +725,16 @@ public final class ProficiencyPreview {
         private final TextView message;
         private GameProficiency.InventoryCategory category;
         private boolean pending;
+        private boolean catalogLoading;
+        private boolean catalogRetry;
+        private final Runnable retryCatalog = new Runnable() {
+            @Override public void run() {
+                if (catalogRetry && !catalogLoading && category != null && items.isShown()) {
+                    select(category);
+                }
+                handler.postDelayed(this, 2000);
+            }
+        };
 
         InventoryControls(LinearLayout panel, View menu, OverlaySettings settings, ClassLoader loader) {
             this.settings = settings;
@@ -290,25 +742,36 @@ public final class ProficiencyPreview {
             Context context = panel.getContext();
             LinearLayout row = new LinearLayout(context);
             row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setMinimumHeight(dp(context, 48));
             TextView title = label(context, "Add Item", 15);
             title.setTextColor(ACCENT_TEXT);
             title.setTypeface(null, Typeface.BOLD);
             title.setPadding(0, 0, dp(context, 8), 0);
             row.addView(title);
-            Spinner categories = new Spinner(context, Spinner.MODE_DROPDOWN);
-            List<GameProficiency.InventoryCategory> labels = new ArrayList<>();
-            java.util.Collections.addAll(labels, GameProficiency.InventoryCategory.values());
-            categories.setAdapter(options(context, labels));
+            Button categories = button(context, "Category ▾");
+            categories.setTextColor(Color.WHITE);
+            categories.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+            categories.setSingleLine(true);
+            categories.setEllipsize(TextUtils.TruncateAt.END);
+            GameProficiency.InventoryCategory[] choices = GameProficiency.InventoryCategory.values();
+            ListPopupWindow categoryMenu = new ListPopupWindow(context);
+            categoryMenu.setAnchorView(categories);
+            categoryMenu.setModal(true);
+            categoryMenu.setAdapter(new ArrayAdapter<>(context, android.R.layout.simple_list_item_1, choices));
+            categories.setOnClickListener(view -> {
+                categoryMenu.setWidth(Math.max(categories.getWidth(), dp(context, 220)));
+                categoryMenu.show();
+            });
             TextView categoryMeasure = label(context, "", 12);
             float categoryTextWidth = 0;
-            for (GameProficiency.InventoryCategory option : labels) {
+            for (GameProficiency.InventoryCategory option : choices) {
                 categoryTextWidth = Math.max(categoryTextWidth, categoryMeasure.getPaint().measureText(option.toString()));
             }
-            int categoryWidth = (int) Math.ceil(categoryTextWidth) + dp(context, 24);
-            categoryWidth = Math.min(categoryWidth, context.getResources().getDisplayMetrics().widthPixels * 3 / 10);
+            int categoryWidth = (int) Math.ceil(categoryTextWidth) + dp(context, 68);
+            categoryWidth = Math.min(categoryWidth, context.getResources().getDisplayMetrics().widthPixels * 43 / 100);
             row.addView(categories, new LinearLayout.LayoutParams(categoryWidth, dp(context, 42)));
             items = new Spinner(context, Spinner.MODE_DROPDOWN);
-            items.setAdapter(options(context, java.util.Collections.singletonList("Item")));
+            showItemHint("Item");
             row.addView(items, new LinearLayout.LayoutParams(0, dp(context, 42), 1));
             quantity = new EditText(context);
             quantity.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
@@ -346,12 +809,20 @@ public final class ProficiencyPreview {
             panel.addView(row, new LinearLayout.LayoutParams(-1, -2));
             message = help(context, "Add items while freely exploring.");
             panel.addView(message);
-            categories.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
-                @Override public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
-                    select(labels.get(position));
+            categoryMenu.setOnItemClickListener((parent, view, position, id) -> {
+                categoryMenu.dismiss();
+                GameProficiency.InventoryCategory choice = choices[position];
+                categories.setText(choice + " ▾");
+                if (choice != category) select(choice);
+            });
+            row.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+                @Override public void onViewAttachedToWindow(View view) {
+                    handler.removeCallbacks(retryCatalog);
+                    handler.post(retryCatalog);
                 }
-
-                @Override public void onNothingSelected(AdapterView<?> parent) { select(null); }
+                @Override public void onViewDetachedFromWindow(View view) {
+                    handler.removeCallbacks(retryCatalog);
+                }
             });
             add.setOnClickListener(view -> submit());
         }
@@ -373,40 +844,59 @@ public final class ProficiencyPreview {
 
         private void select(GameProficiency.InventoryCategory choice) {
             category = choice;
-            quantity.setText(choice == null || choice.singleItem() ? "1" : "99");
-            quantity.setEnabled(choice != null && !choice.singleItem());
+            catalogRetry = false;
+            quantity.setText(choice.singleItem() ? "1" : "99");
+            quantity.setEnabled(!choice.singleItem());
             add.setEnabled(false);
-            if (choice == null) {
-                items.setAdapter(options(items.getContext(), java.util.Collections.singletonList("Item")));
-                return;
-            }
             List<GameProficiency.InventoryItem> cached = catalog.get(choice);
             if (cached != null) {
                 showItems(cached);
                 return;
             }
-            items.setAdapter(options(items.getContext(), java.util.Collections.singletonList("Loading…")));
+            showItemHint("Loading…");
+            if (catalogLoading) {
+                catalogRetry = true;
+                return;
+            }
+            catalogLoading = true;
             new Thread(() -> {
                 try {
                     List<GameProficiency.InventoryItem> result = GameProficiency.inventoryItems(loader, choice);
                     handler.post(() -> {
+                        catalogLoading = false;
                         catalog.put(choice, result);
                         if (category == choice) showItems(result);
+                        else if (category != null && !catalog.containsKey(category)) select(category);
                     });
                 } catch (IOException | ReflectiveOperationException | RuntimeException | LinkageError failure) {
                     handler.post(() -> {
-                        if (category != choice) return;
-                        items.setAdapter(options(items.getContext(), java.util.Collections.singletonList("Unavailable")));
-                        if (!pending) message.setText("Enter a map and reselect the category.");
+                        catalogLoading = false;
+                        if (category != choice) {
+                            if (category != null && !catalog.containsKey(category)) select(category);
+                            return;
+                        }
+                        catalogRetry = true;
+                        showItemHint("Unavailable");
+                        if (!pending) message.setText("Enter a map to load items.");
                     });
                 }
             }, "tlr-inventory-catalog").start();
         }
 
         private void showItems(List<GameProficiency.InventoryItem> values) {
-            items.setAdapter(options(items.getContext(), values));
+            if (values.isEmpty()) {
+                showItemHint("No items");
+            } else {
+                items.setAdapter(options(items.getContext(), values));
+                items.setEnabled(true);
+            }
             if (!pending) message.setText(values.isEmpty() ? "No items found." : "Add items while freely exploring.");
             updateButton();
+        }
+
+        private void showItemHint(String text) {
+            items.setEnabled(false);
+            items.setAdapter(options(items.getContext(), java.util.Collections.singletonList(text)));
         }
 
         private void updateButton() {
@@ -600,10 +1090,7 @@ public final class ProficiencyPreview {
                 for (int offset = 24; offset < 48; offset += 4)
                     if (!Float.isFinite(data.getFloat(offset))) throw new IllegalArgumentException("Invalid coordinates");
                 if (read(52) == 1 || read(52) == 2) return;
-                settings.writeBytes(slot + 68, new byte[4]);
-                for (int offset = 0; offset < 48; offset += 4)
-                    settings.writeBytes(slot + offset, java.util.Arrays.copyOfRange(bytes, offset, offset + 4));
-                settings.writeBytes(slot + 68, ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(1).array());
+                if (!settings.restorePosition(slot == MAILBOX ? 0 : 1, bytes)) return;
                 saved = String.format(Locale.US, "%s (%.0f, %.0f, %.0f)", name,
                         data.getFloat(24), data.getFloat(28), data.getFloat(32));
                 coordinates.setText(saved);
@@ -1021,7 +1508,8 @@ public final class ProficiencyPreview {
             controls.setGravity(Gravity.CENTER_VERTICAL);
             selector = new Spinner(context, Spinner.MODE_DROPDOWN);
             selector.setContentDescription("Select party member");
-            selector.setDropDownWidth(dp(context, 235));
+            selector.setDropDownWidth(Math.min(dp(context, 440),
+                    context.getResources().getDisplayMetrics().widthPixels * 9 / 10));
             selector.setPadding(dp(context, 4), 0, dp(context, 18), 0);
             selector.setEnabled(false);
             refresh = button(context, "Refresh");
@@ -1269,7 +1757,9 @@ public final class ProficiencyPreview {
             slider.setContentDescription(name);
             slider.setMax(40);
             slider.setProgress(current - 10);
-            panel.addView(value);
+            LinearLayout.LayoutParams valueLayout = new LinearLayout.LayoutParams(-1, -2);
+            valueLayout.topMargin = dp(context, 9);
+            panel.addView(value, valueLayout);
             panel.addView(slider, new LinearLayout.LayoutParams(-1, -2));
             slider.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
                 @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
@@ -1395,6 +1885,7 @@ public final class ProficiencyPreview {
 
         IntConsumer apply = next -> {
             try {
+                if (setting == Setting.ENEMY_ATTACK && settings.trainingEmergency()) return;
                 if (setting == Setting.ENEMY_HP && settings.isInBattle()) {
                     status.setText("Return to the field to change the multiplier.");
                     status.setVisibility(View.VISIBLE);
@@ -1418,6 +1909,41 @@ public final class ProficiencyPreview {
             @Override public void onStopTrackingTouch(SeekBar bar) {}
         });
         reset.setOnClickListener(view -> apply.accept(setting.defaultValue));
+        if (setting == Setting.ENEMY_ATTACK) {
+            Handler handler = new Handler(Looper.getMainLooper());
+            Runnable poll = new Runnable() {
+                private boolean wasEmergency;
+                @Override public void run() {
+                    try {
+                        if (slider.isShown()) {
+                            boolean active = settings.trainingEmergency();
+                            if (active) {
+                                slider.setEnabled(false);
+                                slider.setProgress(0);
+                                multiplier.setText(title + "   0.1x");
+                                status.setText("Emergency protection · restores "
+                                        + scale(settings.current(setting)) + "x when danger passes.");
+                                status.setVisibility(View.VISIBLE);
+                            } else if (wasEmergency) {
+                                slider.setEnabled(true);
+                                int saved = settings.current(setting);
+                                slider.setProgress(saved - 1);
+                                multiplier.setText(title + "   " + scale(saved) + "x");
+                                status.setVisibility(View.GONE);
+                            }
+                            wasEmergency = active;
+                        }
+                    } catch (IOException | ReflectiveOperationException | RuntimeException | LinkageError failure) {
+                        android.util.Log.w("TLRTraining", "Could not read emergency protection", failure);
+                    }
+                    handler.postDelayed(this, 500);
+                }
+            };
+            slider.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+                @Override public void onViewAttachedToWindow(View view) { handler.post(poll); }
+                @Override public void onViewDetachedFromWindow(View view) { handler.removeCallbacks(poll); }
+            });
+        }
         if (liveHealth == null) {
             panel.addView(multiplier);
         } else {
@@ -1538,9 +2064,14 @@ public final class ProficiencyPreview {
             @Override public View getDropDownView(int position, View convertView, ViewGroup parent) {
                 TextView text = (TextView) super.getDropDownView(position, convertView, parent);
                 GameProficiency.Member member = getItem(position);
-                SpannableString detail = new SpannableString(member.name + "  ·  Awakened: " + member.awakening);
+                SpannableString detail = new SpannableString(member.name + "  ·  Awakened: " + member.awakening
+                        + "  ·  Focus: " + member.focus);
                 detail.setSpan(new StyleSpan(Typeface.BOLD), 0, member.name.length(), 0);
+                detail.setSpan(new ForegroundColorSpan(member.active
+                        ? Color.rgb(178, 223, 190) : Color.rgb(233, 224, 169)), 0, member.name.length(), 0);
                 text.setText(detail);
+                text.setBackgroundColor(Color.rgb(38, 46, 60));
+                text.setTextColor(Color.WHITE);
                 text.setTextSize(13);
                 return text;
             }

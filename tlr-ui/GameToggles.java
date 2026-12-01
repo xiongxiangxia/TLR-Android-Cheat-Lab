@@ -12,7 +12,8 @@ enum GameToggles {
             new int[]{0x1400002B, 0x1400002B, 0x17FFFEE6}),
     // The battle animation callback's call to Script_ItemDel_ItemSkillUseComponent.
     ITEM_ARTS("keep_item_art_components", new long[]{0x55D5138L}, new int[]{0x94012A8B}, new int[]{0xD503201F}),
-    PARTY_XP("party_stat_xp", new long[]{0x7DFF180L}, new int[]{0}, new int[]{500});
+    PARTY_XP("party_stat_xp", new long[]{0x7DFF180L}, new int[]{0}, new int[]{500}),
+    AUTO_TRAINING("auto_training", new long[]{0x7DFF1B0L}, new int[]{0}, new int[]{1});
 
     final String key;
     private final long[] sites;
