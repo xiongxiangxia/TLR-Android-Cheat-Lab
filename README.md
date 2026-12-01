@@ -2,7 +2,7 @@
 
 《最后的神迹 Remastered》Android 1.0.3（versionCode 100004，ARM64）的修改器与构建源码。游戏和修改器均可使用英文界面。
 
-**当前测试版 v124** · [下载页](../../releases/tag/v0.36-overlay-style) · [安装与排障](docs/INSTALL.md) · [源码构建](docs/BUILD.md) · [修改记录](CHANGELOG.md)
+**当前测试版 v124** · [下载页](../../releases/tag/v0.36-overlay-style) · [完整功能手册](docs/FEATURES.md) · [自动练级决策](docs/AUTO-TRAINING.md) · [安装与排障](docs/INSTALL.md) · [源码构建](docs/BUILD.md) · [修改记录](CHANGELOG.md)
 
 下载附件 `TLR-1.0.3-v124-inventory-dropdown-hints.apk`。下载页沿用历史标签 `v0.36-overlay-style`，实际 APK 版本看附件文件名。v124 可使用原始 OBB 和 data 内的原始 patch2。同签名的旧测试版可覆盖安装，换签名前先备份存档和下载数据。
 
