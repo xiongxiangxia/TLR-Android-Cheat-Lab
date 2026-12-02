@@ -130,13 +130,80 @@ Input APK SHA-256 is `0ebf7ac6b91873d7c520ec40e479ff73dd2c3725dbcd61221bee58eee5
 
 Use Windows PowerShell, Python dependencies in requirements-build.txt, JDK 17, Android API stubs, Android Build Tools, baksmali and smali 3.0.10, and a PKCS#12 or JKS key. The released APK used JDK 17.0.21.1, Build Tools 35.0.1 and local stubs. A full build using official Android SDK Platform 35 revision 2 was also verified.
 
-The Chinese section above provides complete copyable PowerShell commands to create a signing key, set its password, build and run the Python and ARM64 simulation checks. Replace all example paths. A newly generated key cannot update the published APK in place. Back up saves and data before changing signatures. Follow automated checks with phone tests for startup, updating, battle selection, presets, teleport and item addition.
+Generate a signing key if needed. keytool prompts for its password.
+
+```powershell
+& 'C:\tools\jdk-17\bin\keytool.exe' -genkeypair -storetype PKCS12 `
+  -keystore 'D:\TLR\my-tlr-test-key.p12' -alias 'tlr-test' `
+  -keyalg RSA -keysize 2048 -validity 10000
+```
+
+From the repository root, install dependencies, enter the signing password and build. Replace the example paths and choose an output file that does not already exist.
+
+```powershell
+python -m pip install -r .\requirements-build.txt
+
+$signingPassword = Read-Host 'Signing keystore password' -AsSecureString
+$env:TLR_TEST_KEY_PASSWORD = [pscredential]::new('tlr', $signingPassword).GetNetworkCredential().Password
+.\Build-Tlr.ps1 `
+  -OriginalApk 'D:\TLR\input.apk' `
+  -OutputApk 'D:\TLR\TLR-1.0.3-local.apk' `
+  -JavaBin 'C:\tools\jdk-17\bin' `
+  -AndroidJar 'C:\Android\Sdk\platforms\android-35\android.jar' `
+  -BuildTools 'C:\Android\Sdk\build-tools\35.0.1' `
+  -BaksmaliJar 'C:\tools\baksmali-3.0.10-fat-release.jar' `
+  -SmaliJar 'C:\tools\smali-3.0.10-fat-release.jar' `
+  -Keystore 'D:\TLR\my-tlr-test-key.p12' `
+  -KeyAlias 'tlr-test'
+Remove-Item Env:TLR_TEST_KEY_PASSWORD
+```
+
+Run the existing tests. The first group checks party presets and training logic. The second group uses unicorn to simulate the built APK.
+
+```powershell
+python -m pip install unicorn
+
+$tests = 'party_preset_snapshot', 'party_preset_validation',
+         'training_command_decode', 'training_game_data', 'training_policy'
+foreach ($name in $tests) {
+    python ".\tlr-ui\test_$name.py"
+    if ($LASTEXITCODE -ne 0) { throw "Failed: $name" }
+}
+
+$apk = 'D:\TLR\TLR-1.0.3-local.apk'
+$apkTests = 'saved_position_staging', 'training_battle_reset',
+            'training_emergency', 'training_selection'
+foreach ($name in $apkTests) {
+    python ".\tlr-ui\test_$name.py" $apk
+    if ($LASTEXITCODE -ne 0) { throw "Failed: $name" }
+}
+``` A newly generated key cannot update the published APK in place. Back up saves and data before changing signatures. Follow automated checks with phone tests for startup, updating, battle selection, presets, teleport and item addition.
 
 ## Continue development
 
-Clone the repository and create a branch. The [v124 source snapshot](https://github.com/xiongxiangxia/TLR-Android-Cheat-Lab/tree/c453846076dba06fdc4c7ed1726e787ad79ff85f) matches the released feature code.
+Clone the repository and create a branch.
+
+```powershell
+git clone https://github.com/xiongxiangxia/TLR-Android-Cheat-Lab.git
+Set-Location .\TLR-Android-Cheat-Lab
+git switch -c my-change
+```
+
+The [v124 source snapshot](https://github.com/xiongxiangxia/TLR-Android-Cheat-Lab/tree/c453846076dba06fdc4c7ed1726e787ad79ff85f) matches the released feature code.
 
 - ProficiencyPreview.java handles overlay controls, GameProficiency.java reads game data, and OverlaySettings.java and GameToggles.java map and persist settings.
 - AutoTraining.java contains decisions. See the [Auto Training guide](AUTO-TRAINING.md#english) for selection and emergency protection patches.
 - Native behavior lives in patch_*.py. Verify original instructions, connect new patches in pack_preview.py and rebuild from the matching input. An unsupported libUE4.so error indicates an input mismatch.
 - Inspect the generated build-<ID> directory to diagnose failed stages. Re-run relevant tests and update the changelog before releasing.
+
+## Source map
+
+| Location | Purpose |
+| --- | --- |
+| [Build-Tlr.ps1](../Build-Tlr.ps1) | Rebuild, sign and verify the APK |
+| [tlr-ui/](../tlr-ui/) | Overlay, game data reading, ARM64 patches and tests |
+| [AutoTraining.java](../tlr-ui/AutoTraining.java) | Command reading, scoring, revival and pacing |
+| [patch_party_talk.py](../tlr-ui/patch_party_talk.py) | Equipment request modes, queue and old-equipment returns |
+| [patch_quick_save.py](../tlr-ui/patch_quick_save.py), [patch_quick_load.py](../tlr-ui/patch_quick_load.py) | Slot 99 quick flows |
+| [Apply-Tlr-Awakening.ps1](../Apply-Tlr-Awakening.ps1) | Generate the optional awakening patch2 file set |
+| [tools/](../tools/) | ADB log collection |

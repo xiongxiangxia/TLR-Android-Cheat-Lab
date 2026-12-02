@@ -44,10 +44,42 @@ v124 已验证包签名和完整性，并与 v123 比对过原生游戏库和清
 
 # English
 
-TLR Android Cheat Lab is a trainer and build project for The Last Remnant Remastered 1.0.3 on Android ARM64. **The current test APK is v124**, available from the [existing release](../../releases/tag/v0.36-overlay-style). The historical tag preserves the download address.
+This is a trainer and build project for The Last Remnant Remastered Android 1.0.3 (versionCode 100004, ARM64). The game and trainer can both use English.
 
-The trainer includes Cheats, Stats, Graphics, Speed and Enemy pages. Features include Auto Training, party presets, teleport, item addition, enemy multipliers, encounter replacement and quick save/load. See the [feature guide](docs/FEATURES.md#english) and [Auto Training decision details](docs/AUTO-TRAINING.md#english).
+**Current test build v124** · [Download](../../releases/tag/v0.36-overlay-style) · [Full feature guide](docs/FEATURES.md#english) · [Auto Training decisions](docs/AUTO-TRAINING.md#english) · [Installation and troubleshooting](docs/INSTALL.md#english) · [Build from source](docs/BUILD.md#english) · [Changelog](CHANGELOG.md#english)
 
-Back up saves and game data before installation. The APK can update a build signed with the same key and uses original OBB and data patch2 files. The optional awakening patch is in the [v0.8 release](../../releases/tag/v0.8-test). The source APK used here came from [5play](https://5play.org/en/11517-the-last-remnant-remastered.html). See [installation and logs](docs/INSTALL.md#english), [building](docs/BUILD.md#english) and the [changelog](CHANGELOG.md#english).
+Download `TLR-1.0.3-v124-inventory-dropdown-hints.apk`. The download page retains the historical `v0.36-overlay-style` tag to preserve the original address. v124 supports the original OBB and original patch2 in data. Test builds signed with the same key can be updated in place. Back up saves and downloaded data before changing signatures.
 
-Signature and package integrity were verified locally. The v124 Add Item dropdown change still needs phone testing.
+The third-party input APK used by the project came from the [5play download page](https://5play.org/en/11517-the-last-remnant-remastered.html). See the [installation guide](docs/INSTALL.md#english) for the input version and game data locations.
+
+## Trainer features
+
+| Page | Features |
+| --- | --- |
+| Cheats | God Mode, High Damage, material-free crafting, Item Art component preservation, Growth XP ×500, two saved positions and teleport, Auto Training, equipment request modes, three party presets and Add Item |
+| Stats | Select active or reserve characters and inspect awakening, Focus, class and bonuses, battle ailments and buffs, weapon and wield proficiency, Combat, Mystic and Item Art XP |
+| Graphics | Frame cap 30–120 FPS in steps of 5 and 3D render scale 30%–100% in steps of 5%. Both offer Default to use the game's setting |
+| Speed | Battle Turbo, Field Dash and Game Speed range from 1.0× to 5.0× in 0.1 steps. The first two affect only the native high-speed modes, where 1.0× preserves the native high-speed multiplier. Game Speed stacks with them. All three settings persist |
+| Enemy | Enemy HP 0.1×–10.0× applies next battle. Enemy attack 0.1×–5.0× affects subsequent damage during battle. Both use 0.1 steps and reset to 1.0× on restart. The page shows current/max HP and offers Regular, Rare and Boss encounter replacements for eligible encounters |
+
+The footer is **Hide → Reset → Return to Title → Quick Save → Quick Load**. Reset asks for confirmation and affects supported settings on the current page. Quick Save and Quick Load use game slot **99**. Quick Save can overwrite it. Quick Load asks for confirmation and uses the native title-screen load flow.
+
+### Cheats usage
+
+- **Auto Training** scores available commands for skill training, unlocking higher Combat Arts, revival, knockouts and finishing within 30 turns. Twenty-five knockouts and 30 turns are targets. Emergency damage reduction is reflected in the interface. The screen stays on while training in the foreground.
+- **Equipment Requests** defaults to Normal. Off suppresses equipment requests and missing-material reminders. All queues eligible active members after skill and development consultations. Focus, current slot rank and native request counters still apply. Displaced accessories, weapons and shields are returned. Returned weapons and shields have base growth data.
+- **Party Presets** save union count and order, formations, members and positions. Overwriting, deleting and loading require confirmation. The game manages guests. Missing members or formations and insufficient union limits block loading.
+- **Save Position / Teleport** provides two independent positions. Teleport requires free movement or a selectable world/city map. Battle, dialogue, cutscenes and loading block it.
+- **Add Item** starts with Category and Item placeholders. The dropdown contains real choices. Catalogs load on selection and are cached for the session. Equipment, Maps, Weekly and Daily add one. Existing maps and magazines cannot be added again. Batch categories default to 99 and accept 1–99. Add while freely moving.
+- **Growth XP ×500** affects supported art, weapon and wield proficiency and weapon/shield growth, excluding Battle Rank XP. Stats uses different reading paths during and after battle.
+
+Built-in patches also cover automatic QTE success, eligible drop rolls, the companion equipment menu and experimental Weapon, offensive Item Arts and Ragna-rock Unknown bonus fixes. Weekly/Daily eligibility remains in effect and capture follows the native rule.
+
+## Downloads and maintenance
+
+- [Historical releases](../../releases) contain earlier test builds.
+- The [optional awakening patch and Baulson save](../../releases/tag/v0.8-test) are published separately.
+- [Installation and logs](docs/INSTALL.md#english) covers OBB, save backups, the optional patch and ADB logs.
+- [Building from source](docs/BUILD.md#english) covers prerequisites, commands, signing and tests. Game resources, signing keys and personal logs are supplied locally.
+
+The v124 signature and package integrity were verified and its native library and manifest were compared with v123. The v124 Add Item dropdown change still needs phone testing. Teleport, party presets and special battles depend on the game state.

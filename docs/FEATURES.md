@@ -88,11 +88,17 @@ This guide describes v124. [Installation](INSTALL.md#english) · [Detailed Auto 
 - **Equipment Requests** has Normal, Off and All. Off suppresses equipment requests and material reminders. All queues eligible active members after skill and development consultations. Focus, slot rank and request counters remain relevant. Unavailable items are skipped. Replaced gear is returned; weapons and shields use base growth data.
 - **Add Item** starts with Category and Item placeholders. Select a category to load its catalog. Equipment, Maps, Weekly and Daily add one, with duplicates blocked for maps and magazines. Consumables, Materials and Captured Monsters accept 1–99, defaulting to 99. Add while freely moving on a map.
 
-Cheat settings, positions and presets persist in app preferences. The item selection and catalog cache last for the current session.
+Cheat switches, equipment request mode, positions and presets persist in app preferences and are restored after restart. The item selection and catalog cache last for the current session.
+
+Position records are validated and stored with the map identifier, XYZ, orientation and data needed for placement. A map identifier such as `CRK_0101` is an internal game name. Same-map returns use native movement. Cross-map returns use the native transition and place the character after target initialization. See [patch_teleport.py](../tlr-ui/patch_teleport.py).
+
+High Damage uses the original trainer's enemy-target check and applies its minimum after a positive hit. Crafting retains recipe and menu eligibility. Item Art preservation only bypasses the battle component debit. The Growth XP multiplier is applied at each supported XP award entry point and checks equipment growth at settlement. See [pack_preview.py](../tlr-ui/pack_preview.py), [GameToggles.java](../tlr-ui/GameToggles.java) and [patch_enemy_attack.py](../tlr-ui/patch_enemy_attack.py).
+
+Presets are checked for available members, formations, union count and member limits before applying. Equipment Requests All retains the game's Focus, rank and request-counter checks and skips a queued item if an earlier request consumed its only copy. Item addition uses the native inventory path and validates item and capacity. See [patch_party_presets.py](../tlr-ui/patch_party_presets.py), [patch_party_talk.py](../tlr-ui/patch_party_talk.py) and [patch_inventory.py](../tlr-ui/patch_inventory.py).
 
 ## Stats
 
-The roster includes active and reserve characters with awakening and Focus where applicable. The upper area displays class, bonuses and current battle effects. The lower area reads weapon, wield, Combat, Mystic and Item Art proficiency, individual XP and direction XP. Refresh reads current available data. Battle settlement timing follows the game.
+The roster includes active and reserve characters, distinguished by colors when expanded, with awakening and Focus where applicable. Characters without those mechanics show a placeholder. The upper area scrolls through class, class bonuses and current battle effects. Class changes follow the game's stat and skill requirements. The lower area reads weapon, wield, Combat, Mystic and Item Art proficiency, individual XP and direction XP. `to next` shows the remaining XP for the threshold and `max` indicates the final stage. Refresh reads available battle data in battle and settled data outside it. The game determines when XP is credited. See [GameProficiency.java](../tlr-ui/GameProficiency.java) and [ProficiencyPreview.java](../tlr-ui/ProficiencyPreview.java).
 
 ## Graphics, Speed and Enemy
 
@@ -107,5 +113,7 @@ Speed and graphics settings persist. Enemy HP and damage multipliers return to 1
 ## Footer and built-in patches
 
 Hide closes the overlay. Reset asks for confirmation and resets supported controls on the current page. Return to Title asks for confirmation. Quick Save writes slot 99 when the game state allows it. Quick Load confirms and uses the native title-screen load flow.
+
+If Cheats is the current page when reopened during battle, it scrolls to God Mode. Reset on Cheats disables the supported active switches and restores Normal requests. Enemy resets to 1.0× and None subject to battle and emergency locks. Speed returns to three 1.0× values, Graphics to Default, and Stats disables Reset. Return to Title discards unsaved progress. Quick Save is blocked during battle, dialogue, equipment editing and native save/load windows. Quick Load reports a missing slot or failure.
 
 The APK also changes automatic QTE success, eligible drop rolls, companion equipment access, disabled Arcana handling, ordinary-attack Weapon bonuses, offensive Item Arts bonuses and Ragna-rock's Unknown bonus. Weekly/Daily requirements still gate extra drops and capture uses the game's rules. The awakening dialogue patch is a separate optional patch2.
