@@ -110,3 +110,33 @@ git switch -c my-change
 | [patch_quick_save.py](../tlr-ui/patch_quick_save.py)、[patch_quick_load.py](../tlr-ui/patch_quick_load.py) | 槽位 99 的快捷流程 |
 | [Apply-Tlr-Awakening.ps1](../Apply-Tlr-Awakening.ps1) | 由原始 patch2 和差分生成觉醒补丁的三件套 |
 | [tools/](../tools/) | ADB 日志采集 |
+
+---
+
+# English
+
+## How v124 is built
+
+The Windows build starts with the existing 5play Android 1.0.3 ARM64 APK, which contains the game and original floating menu. The repository supplies Java, smali and Python changes. OBB and a phone are not needed for the build.
+
+1. `build_tlr_battle_speed.py` validates the input libUE4.so hash and expected instructions, then applies the base movement, drop, automatic QTE and companion-equipment patches.
+2. `pack_preview.py` extracts the menu DEX from libRMS.so. baksmali disassembles it, the bridge is added, and smali rebuilds it. javac and D8 compile the Java overlay.
+3. The packer adds the DEX and encounter catalog, applies native patches and writes an unsigned APK.
+4. `package_integrity.py` updates internal checks. zipalign aligns the package and apksigner signs it. The build verifies signature, integrity and alignment.
+
+Input APK SHA-256 is `0ebf7ac6b91873d7c520ec40e479ff73dd2c3725dbcd61221bee58eee595fe24`. Input libUE4.so SHA-256 is `1dc21aab02391670888421ef2be89cd6207b650f21887e4dbdb44e94934f8ef8`. Released v124 APK SHA-256 is `a4b759fac444a275c0d93b621616ee66ea873d730925294721dffaa1dad18f7f`. Build tools, signing keys and metadata can change the output hash.
+
+## Requirements and commands
+
+Use Windows PowerShell, Python dependencies in requirements-build.txt, JDK 17, Android API stubs, Android Build Tools, baksmali and smali 3.0.10, and a PKCS#12 or JKS key. The released APK used JDK 17.0.21.1, Build Tools 35.0.1 and local stubs. A full build using official Android SDK Platform 35 revision 2 was also verified.
+
+The Chinese section above provides complete copyable PowerShell commands to create a signing key, set its password, build and run the Python and ARM64 simulation checks. Replace all example paths. A newly generated key cannot update the published APK in place. Back up saves and data before changing signatures. Follow automated checks with phone tests for startup, updating, battle selection, presets, teleport and item addition.
+
+## Continue development
+
+Clone the repository and create a branch. The [v124 source snapshot](https://github.com/xiongxiangxia/TLR-Android-Cheat-Lab/tree/c453846076dba06fdc4c7ed1726e787ad79ff85f) matches the released feature code.
+
+- ProficiencyPreview.java handles overlay controls, GameProficiency.java reads game data, and OverlaySettings.java and GameToggles.java map and persist settings.
+- AutoTraining.java contains decisions. See the [Auto Training guide](AUTO-TRAINING.md#english) for selection and emergency protection patches.
+- Native behavior lives in patch_*.py. Verify original instructions, connect new patches in pack_preview.py and rebuild from the matching input. An unsupported libUE4.so error indicates an input mismatch.
+- Inspect the generated build-<ID> directory to diagnose failed stages. Re-run relevant tests and update the changelog before releasing.

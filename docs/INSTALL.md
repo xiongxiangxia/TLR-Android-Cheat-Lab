@@ -43,3 +43,40 @@
 | 队伍预设 | 在已保存的槽位长按 Load 生成诊断，再运行 `Collect-TLR-Party-Preset.cmd` | `TLR-party-preset-log.txt` |
 
 日志写到脚本所在目录。同名日志在下一次采集时会覆盖，保留多场时请先改名。战后采集只能看到手机日志缓冲区尚存的记录，想看完整战斗优先用实时采集。自动练级日志包含候选指令、估伤、倒下人次和最终选项，可用于复现选招问题。分享问题时附上 APK 版本、手机型号、复现步骤和对应日志。
+
+---
+
+# English
+
+## Install v124
+
+1. Download `TLR-1.0.3-v124-inventory-dropdown-hints.apk` from the [release](../../../releases/tag/v0.36-overlay-style). Its historical tag preserves the URL.
+2. Back up saves, external OBB and downloaded game data, and check the copies can be read.
+3. Close the game and update an existing build signed with the same key. Different signatures require switching installations after backing up. Uninstallation can remove application data.
+4. Start with the original downloaded data. If prompted to download, check filenames and directories or allow the game to download its content.
+
+The package is `com.square_enix.android_googleplay.thelastremnantremastered`. External OBB files reside in `Android/obb/<package>/`. Downloaded patch2, verification files and UE4Game data reside in `Android/data/<package>/files/`. Back up the entire UE4Game directory or at least SaveGames. Quick Save uses slot 99. Trainer preferences are separate from saves. The project's input APK came from the third-party [5play page](https://5play.org/en/11517-the-last-remnant-remastered.html).
+
+## Optional awakening patch
+
+Download `Apply-Tlr-Awakening.ps1` and `tlr-awakening-patch2.delta` from the [v0.8 release](../../../releases/tag/v0.8-test), place them together and open PowerShell there.
+
+```powershell
+.\Apply-Tlr-Awakening.ps1 `
+  -OriginalObb 'D:\backup\patch2.com.square_enix.android_googleplay.thelastremnantremastered.obb' `
+  -Delta '.\tlr-awakening-patch2.delta' `
+  -OutputDirectory '.\patched-patch2'
+```
+
+Replace the example with the full path to the original patch2. Windows PowerShell is sufficient. The script validates the input and writes a new OBB, .hash and .check to the output directory. Allow approximately 1.46 GB. Back up the original three files, then copy all three generated files into `Android/data/<package>/files/`. Restore all three originals to revert.
+
+## Collect logs
+
+Extract [Android SDK Platform-Tools](https://developer.android.com/tools/releases/platform-tools) and place the repository's [tools](../tools/) scripts beside adb.exe. Enable developer options and USB debugging, connect and unlock the phone, and approve the computer. `.\adb.exe -d get-state` should return `device`.
+
+- Startup crash: run Collect-TLR-Startup.cmd, reproduce the crash, and press a key on the computer.
+- Complete training battle: run Collect-TLR-Training-Live.cmd before combat, then press Ctrl+C afterward.
+- Recent training: run Collect-TLR-Training.cmd immediately afterward. Results depend on the remaining phone log buffer.
+- Party preset: long-press Load on a saved slot, then run Collect-TLR-Party-Preset.cmd.
+
+Logs are saved beside the scripts and overwritten by the next capture of the same name. Rename files to retain multiple battles. Include the APK version, device and reproduction steps when sharing a report.

@@ -70,3 +70,42 @@ Cheats 的开关、装备索取模式、位置和队伍预设都在应用内保�
 | 可选觉醒对话补丁 | 独立 patch2 修改，使合格角色更容易触发红框对话。安装和还原步骤见[安装文档](INSTALL.md#可选觉醒补丁)。 |
 
 内置改动入口见 [build_tlr_battle_speed.py](../build_tlr_battle_speed.py)、[patch_enemy_attack.py](../tlr-ui/patch_enemy_attack.py) 和 [patch_combat_effects.py](../tlr-ui/patch_combat_effects.py)。
+
+---
+
+# English
+
+This guide describes v124. [Installation](INSTALL.md#english) · [Detailed Auto Training decisions](AUTO-TRAINING.md#english).
+
+## Cheats
+
+- **God Mode** calls the original trainer switch. **High Damage** raises positive damage dealt to an eligible enemy to at least 1,000,000, leaving zero or negative damage unchanged.
+- **Save Position 1/2** records map, coordinates and orientation while freely moving in a field or town. Turning a slot off clears it. **Teleport** works from free movement or selectable world/city maps. Battle, dialogue, cutscenes and loading block it. The overlay hides when teleport starts. Saved positions persist in application preferences.
+- **Craft Without Materials** bypasses material checks and deductions for available recipes and upgrades. **Keep Item Art Components** bypasses the battle Item Art material deduction. Other game eligibility conditions still apply.
+- **Growth XP ×500** scales newly awarded Combat, Mystic and Item Art XP, weapon and wield proficiency, and weapon/shield growth. Equipment growth checks the switch at battle settlement. Base-stat XP, direction XP and Battle Rank XP use their original paths. Native caps apply.
+- **Auto Training (Test)** scores available battle commands for practice, survival and pacing. It keeps the screen on in the foreground. The [decision guide](AUTO-TRAINING.md#english) documents each rule and score.
+- **Party Presets** has three slots. Save records unions, order, formations, members and positions. Overwriting, deleting by long press, and loading require confirmation. Loading validates availability and limits. Guests are managed by the game.
+- **Equipment Requests** has Normal, Off and All. Off suppresses equipment requests and material reminders. All queues eligible active members after skill and development consultations. Focus, slot rank and request counters remain relevant. Unavailable items are skipped. Replaced gear is returned; weapons and shields use base growth data.
+- **Add Item** starts with Category and Item placeholders. Select a category to load its catalog. Equipment, Maps, Weekly and Daily add one, with duplicates blocked for maps and magazines. Consumables, Materials and Captured Monsters accept 1–99, defaulting to 99. Add while freely moving on a map.
+
+Cheat settings, positions and presets persist in app preferences. The item selection and catalog cache last for the current session.
+
+## Stats
+
+The roster includes active and reserve characters with awakening and Focus where applicable. The upper area displays class, bonuses and current battle effects. The lower area reads weapon, wield, Combat, Mystic and Item Art proficiency, individual XP and direction XP. Refresh reads current available data. Battle settlement timing follows the game.
+
+## Graphics, Speed and Enemy
+
+- **Frame Rate Limit** offers Default or 30–120 FPS in steps of 5. **Render Scale** offers Default or 30–100% in steps of 5%.
+- **Battle Turbo** and **Field Dash** are 1.0–5.0× in 0.1 steps on top of each original high-speed mode. Normal field speed also has a 2× patch. **Game Speed** is 1.0–5.0× and stacks with both. For example, turbo 2.5× and game speed 2× yield 10× original battle speed in the high-speed mode.
+- **Enemy HP** is 0.1–10.0× in 0.1 steps. Set it outside battle for the next battle. The live display shows current and maximum enemy-union HP.
+- **Enemy Attack Damage** is 0.1–5.0× in 0.1 steps and affects subsequent positive enemy damage to the party. Auto Training emergency protection can temporarily override and lock the slider.
+- **Encounter Replacement** selects Regular, Rare or Boss and affects the next eligible field encounter. None restores ordinary encounters. The chosen battle data supplies the enemy formation and count.
+
+Speed and graphics settings persist. Enemy HP and damage multipliers return to 1.0× after restarting.
+
+## Footer and built-in patches
+
+Hide closes the overlay. Reset asks for confirmation and resets supported controls on the current page. Return to Title asks for confirmation. Quick Save writes slot 99 when the game state allows it. Quick Load confirms and uses the native title-screen load flow.
+
+The APK also changes automatic QTE success, eligible drop rolls, companion equipment access, disabled Arcana handling, ordinary-attack Weapon bonuses, offensive Item Arts bonuses and Ragna-rock's Unknown bonus. Weekly/Daily requirements still gate extra drops and capture uses the game's rules. The awakening dialogue patch is a separate optional patch2.

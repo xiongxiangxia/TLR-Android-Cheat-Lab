@@ -49,3 +49,46 @@
 - 提供可选 patch2 差分补丁和 Baulson Master Guardian 存档。原始 patch2 版与补丁版按 Release 说明分别安装。
 
 以上按功能阶段概述，并非每个中间测试包的逐条记录。
+
+---
+
+# English
+
+## v124
+
+- Add Item displays Category and Item placeholders. Real categories are listed and item catalogs load on selection and are cached for the session.
+- The APK is in the historical `v0.36-overlay-style` release. Its signing certificate, native library and manifest were checked against v123.
+
+## v118–v123
+
+- v118 revised training and damage pacing while retaining revival and low-health protection.
+- v119 aligned Cheats rows. v120–v121 changed item catalog loading. v122 reordered footer controls. v123 added training decision diagnostics.
+
+## v67–v117
+
+- Updated Stats Focus and XP, enemy HP reading and page layout.
+- Added Auto Training, temporary enemy damage protection, screen-on behavior, three party presets, equipment request modes and old-equipment returns.
+- Added Quick Save and Quick Load using slot 99. Quick Load asks for confirmation and uses the title-screen flow.
+
+## v0.66
+
+- Added Maps, Weekly and Daily as single non-duplicate items. Inventory boundaries were simulated and in-game usage awaited testing.
+
+## v0.49–v0.65
+
+- Added experimental Weapon, offensive Item Arts and Ragna-rock Unknown bonus fixes.
+- Added battle status, live enemy HP and attack multiplier, Growth XP ×500, item addition, keyboard and layout changes. Revised teleport startup handling.
+
+## v0.37–v0.48
+
+- Expanded battle information, saved positions and growth settings. Automatic Arcana checks the leader's availability setting.
+
+## v0.26–v0.36
+
+- Added experimental cross-map teleport, speed and graphics controls. The v0.26 release retains its historic tag and contains v0.34.
+
+## v0.8
+
+- Released the optional awakening patch2 delta and Baulson Master Guardian save.
+
+These entries summarize development phases, not every intermediate test build.

@@ -39,3 +39,15 @@
 - [源码构建](docs/BUILD.md) 说明环境、构建命令、签名和测试。游戏资源、密钥和个人测试日志使用本地副本。
 
 v124 已验证包签名和完整性，并与 v123 比对过原生游戏库和清单。v124 的 Add Item 下拉改动尚待手机实测。跨地图传送、队伍预设和特殊战斗仍受游戏当时状态影响。
+
+---
+
+# English
+
+TLR Android Cheat Lab is a trainer and build project for The Last Remnant Remastered 1.0.3 on Android ARM64. **The current test APK is v124**, available from the [existing release](../../releases/tag/v0.36-overlay-style). The historical tag preserves the download address.
+
+The trainer includes Cheats, Stats, Graphics, Speed and Enemy pages. Features include Auto Training, party presets, teleport, item addition, enemy multipliers, encounter replacement and quick save/load. See the [feature guide](docs/FEATURES.md#english) and [Auto Training decision details](docs/AUTO-TRAINING.md#english).
+
+Back up saves and game data before installation. The APK can update a build signed with the same key and uses original OBB and data patch2 files. The optional awakening patch is in the [v0.8 release](../../releases/tag/v0.8-test). The source APK used here came from [5play](https://5play.org/en/11517-the-last-remnant-remastered.html). See [installation and logs](docs/INSTALL.md#english), [building](docs/BUILD.md#english) and the [changelog](CHANGELOG.md#english).
+
+Signature and package integrity were verified locally. The v124 Add Item dropdown change still needs phone testing.
